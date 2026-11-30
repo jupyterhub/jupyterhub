@@ -535,8 +535,6 @@ class BaseHandler(RequestHandler):
                 "Not accepting JWT id_token for %s as bearer token", jwt_claims["sub"]
             )
             return None
-        # record activity
-        self.log.info("got jwt claims!", jwt_claims)
         return jwt_claims
 
     def _get_current_user_jwt(self):

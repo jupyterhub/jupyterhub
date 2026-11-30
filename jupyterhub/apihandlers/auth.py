@@ -456,7 +456,7 @@ def _lookup_resource(resource_url, db, *, base_url, public_url, log):
     path_parts = full_path[len(prefix) :]
     # path parts, may be one of:
     # /hub
-    # /users/name[/server_name]
+    # /user/name[/server_name]
     # /services/name
     if len(path_parts) == 1 and path_parts[0] == "hub":
         return db.query(orm.OAuthClient).filter_by(identifier="jupyterhub").first()

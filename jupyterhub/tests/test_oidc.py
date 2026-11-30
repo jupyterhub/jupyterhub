@@ -301,20 +301,20 @@ async def test_token_exchange_validation(
     [
         # valid
         ("PUBLIC/hub", "jupyterhub"),
-        ("PUBLIC/users/USER", "user"),
-        ("PUBLIC/users/USER/named", "user/named"),
+        ("PUBLIC/user/USER", "user"),
+        ("PUBLIC/user/USER/named", "user/named"),
         ("PUBLIC/services/SERVICE", "service"),
         # valid, no match
-        ("PUBLIC/users/nomatch", False),
-        ("PUBLIC/users/nomatch/nomatch", False),
-        ("PUBLIC/users/USER/nomatch", False),
+        ("PUBLIC/user/nomatch", False),
+        ("PUBLIC/user/nomatch/nomatch", False),
+        ("PUBLIC/user/USER/nomatch", False),
         ("PUBLIC/services/nomatch", False),
         # errors
         ("PUBLIC/hub/sub", "error"),
-        ("PUBLIC/user/USER", "error"),
+        ("PUBLIC/users/USER", "error"),
         ("PUBLIC/services/SERVICE/subpath", "error"),
-        ("PUBLIC/users/USER/named/subpath", "error"),
-        ("https://jupyter.org/users/USER", "error"),
+        ("PUBLIC/user/USER/named/subpath", "error"),
+        ("https://jupyter.org/user/USER", "error"),
     ],
 )
 async def test_token_exchange_resource_lookup(
