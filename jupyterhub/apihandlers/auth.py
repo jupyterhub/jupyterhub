@@ -657,7 +657,8 @@ class OAuthTokenHandler(OAuthHandler, APIHandler):
             json.dumps(
                 {
                     "access_token": access_token,
-                    "token_type": TokenType.JWT,
+                    "token_type": "Bearer",
+                    "issued_token_type": TokenType.JWT,
                     "expires_in": expires_in,
                 }
             )

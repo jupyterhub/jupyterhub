@@ -87,6 +87,8 @@ async def token_exchange(app, subject_token, check=True, scopes=None, **params):
         jwt_claims = jwt.decode(
             token, audience=request.get("audience"), options={'verify_signature': False}
         )
+        assert response["token_type"] == "Bearer"
+        assert response["issued_token_type"] == "urn:ietf:params:oauth:token-type:jwt"
     return r, token, jwt_claims
 
 
