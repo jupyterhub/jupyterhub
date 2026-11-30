@@ -141,7 +141,7 @@ class SharedPasswordAuthenticator(Authenticator):
 
     @default("limiter")
     def _limiter_default(self):
-        return Limiter(Rate(1, Duration.HOUR))
+        return Limiter(Rate(1, Duration.SECOND))
 
     def check_allow_config(self):
         """Validate and warn about any suspicious allow config"""
