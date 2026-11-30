@@ -135,5 +135,5 @@ Run this, and it will:
 2. make a request to the proxied service with the JWT
 
 [JWT]: https://jwt.io
-[OAuth2 Proxy]: https://oauth2-proxy.github.io
+[OAuth2 Proxy]: https://oauth2-proxy.github.io/oauth2-proxy/
 [AlphaConfig]: https://oauth2-proxy.github.io/oauth2-proxy/configuration/alpha-config

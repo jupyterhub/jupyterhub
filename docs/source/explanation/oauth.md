@@ -429,7 +429,7 @@ https://hub.example/services/:service_name
 ```
 
 ```{note}
-Eeven when using per-user or per-service subdomains or non-proxied external services,
+Even when using per-user or per-service subdomains or non-proxied external services,
 resource URLs always begin with the Hub's public url as the base.
 In the default JupyterHub configuration, these are the actual addresses where the services can be accessed,
 but they are not guaranteed to be.

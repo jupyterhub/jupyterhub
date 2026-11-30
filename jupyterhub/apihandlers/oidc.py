@@ -24,7 +24,7 @@ class OpenIDConfigurationHandler(APIHandler):
     """
 
     def get(self):
-        ouath_provider = self.settings["oauth_provider"]
+        oauth_provider = self.settings["oauth_provider"]
         public_url = self.settings["public_url"]
         if public_url:
             hub_url = url_path_join(urlunparse(public_url), "hub")
@@ -39,7 +39,7 @@ class OpenIDConfigurationHandler(APIHandler):
         available_scopes.remove("(no_scope)")
 
         openid_config = {
-            "issuer": ouath_provider.issuer,
+            "issuer": oauth_provider.issuer,
             "authorization_endpoint": url_path_join(oauth2, "authorize"),
             "token_endpoint": url_path_join(oauth2, "token"),
             "userinfo_endpoint": url_path_join(hub_url, "api/user"),

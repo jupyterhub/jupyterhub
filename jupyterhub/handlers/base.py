@@ -485,7 +485,7 @@ class BaseHandler(RequestHandler):
     @functools.lru_cache
     def get_jwt_claims(self):
         """
-        get validated jwt cliams from authorization header
+        get validated jwt claims from authorization header
 
         Returns None unless a token is a valid JWT Bearer token,
         having validated:

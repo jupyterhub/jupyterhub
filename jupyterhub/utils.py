@@ -1071,7 +1071,7 @@ async def wait_for_shielded(f, timeout):
         raise TimeoutError(f"{f} not done after {timeout}s")
 
 
-jwt_pat = re.compile(r"[a-z0-9_\-=]+\.[a-z0-9_\-=]+\.[a-z0-9_\-=]+", re.IGNORECASE)
+jwt_pat = re.compile(r"^[a-z0-9_\-=]+\.[a-z0-9_\-=]+\.[a-z0-9_\-=]+$", re.IGNORECASE)
 
 
 def is_jwt(token):

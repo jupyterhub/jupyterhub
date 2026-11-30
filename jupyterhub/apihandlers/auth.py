@@ -469,7 +469,7 @@ def _lookup_resource(resource_url, db, *, base_url, public_url, log):
         return None
 
     match kind:
-        case "users":
+        case "user":
             # lookup user by name, optionally with server name
             if len(path_parts) == 3:
                 server_name = path_parts[2]
