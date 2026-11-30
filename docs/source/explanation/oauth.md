@@ -408,11 +408,9 @@ to exchange an API token for a JWT Bearer token for a specific audience.
 
 RFC 8693 specifies a few arguments that we'll always provide:
 
-| field                | value                                                    |
-| -------------------- | -------------------------------------------------------- |
-| `grant_type`         | always `urn:ietf:params:oauth:grant-type:token-exchange` |
-| `subject_token_type` | always `urn:ietf:params:oauth:token-type:access_token`   |
-| `subject_token`      | your existing JupyterHub API token                       |
+:grant_type: always `urn:ietf:params:oauth:grant-type:token-exchange`
+:subject_token_type: always `urn:ietf:params:oauth:token-type:access_token`
+:subject_token: your existing JupyterHub API token
 
 We will then need to specify the one "audience" (JupyterHub server, service, or the Hub itself) that the token may be used to address.
 There are two arguments for specifying an audience:
@@ -437,8 +435,8 @@ but they are not guaranteed to be.
 
 There are also _optional_ fields, like `expires_in`
 
-| `expires_in` | expiry in seconds (default: 1 hour, cannot exceed 1 day or issuing token's expiration, whichever is lower) |
-| `scope` | space-delimited list of JupyterHub scopes to grant the token |
+:expires_in: expiry in seconds (default: 1 hour, cannot exceed 1 day or issuing token's expiration, whichever is lower)
+:scope: space-delimited list of JupyterHub scopes to grant the token
 
 If `scope` is not specified, the resulting token will have the minimal scopes required to access the audience (e.g. `access:services!service=service-name`).
 If `scope` is the singular `inherit`, the JWT will have all the scopes of the requesting token,
