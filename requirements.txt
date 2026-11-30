@@ -16,3 +16,4 @@ requests
 SQLAlchemy>=1.4.1
 tornado>=6.5
 traitlets>=5.4
+pyrate-limiter
