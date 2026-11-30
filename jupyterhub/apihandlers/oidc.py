@@ -5,7 +5,6 @@ OpenID Connect (OIDC) handlers
 # Copyright (c) Jupyter Development Team.
 # Distributed under the terms of the Modified BSD License.
 import json
-from urllib.parse import urlparse, urlunparse
 
 from jwt.algorithms import RSAAlgorithm
 
@@ -26,14 +25,7 @@ class OpenIDConfigurationHandler(APIHandler):
     def get(self):
         oauth_provider = self.settings["oauth_provider"]
         public_url = self.settings["public_url"]
-        if public_url:
-            hub_url = url_path_join(urlunparse(public_url), "hub")
-        else:
-            self.log.warning("Guessing public URL for OIDC.")
-            full_url = urlparse(self.request.full_url())
-            hub_url = (
-                f"{full_url.scheme}://{full_url.netloc}{self.hub.base_url}".rstrip("/")
-            )
+        hub_url = oauth_provider.issuer
         oauth2 = url_path_join(hub_url, "api/oauth2")
         available_scopes = sorted(scopes.scope_definitions.keys())
         available_scopes.remove("(no_scope)")
