@@ -646,6 +646,7 @@ async def test_get_self(app):
     r.raise_for_status()
     model = r.json()
     assert model['name'] == u.name
+    assert model["sub"] == u.name
     assert model["token_id"] == oauth_token.api_id
 
     # invalid auth gets 403
@@ -666,6 +667,7 @@ async def test_get_self_service(app, mockservice):
 
     assert service_info['kind'] == 'service'
     assert service_info['name'] == mockservice.name
+    assert service_info['sub'] == f"service/{mockservice.name}"
 
 
 @mark.user
