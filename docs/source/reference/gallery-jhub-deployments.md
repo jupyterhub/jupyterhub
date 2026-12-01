@@ -152,8 +152,6 @@ More than 10 general-purpose, and more than 20 course-specific environments are 
 
 > ‘Class is so much faster now. Students generally finish three times faster than in previous years, with few questions for teachers.
 > We can now focus more on the content, rather than the technical part.’
->
-> From: [You can (quickly) count on JupyterHub - vu.nl](https://vu.nl/en/news/2024/you-can-quickly-count-on-jupyterhub)
 
 ### bwJupyter for Teaching
 
