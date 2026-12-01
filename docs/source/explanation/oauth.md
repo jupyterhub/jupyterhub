@@ -358,15 +358,20 @@ Logging out of JupyterHub means clearing and revoking many of these credentials:
 
 Support for OpenID Connect (OIDC) and JSON Web Tokens (JWT) are new in JupyterHub 6.3.
 
-OIDC means that all the configuration information you need to authenticate with JupyterHub is the "issuer url",
-which is your `{JupyterHub.public_url}/hub`.
-From this information, an OIDC client can request
+### Overview
+
+[OIDC](https://openid.net/developers/how-connect-works/) is an identity layer that sits atop OAuth2 (see [specification](https://openid.net/specs/openid-connect-basic-1_0.html) for details). OIDC provides information to the client on **who** the user/workload is, whereas OAuth2 provides **what** the client can access.
+
+### OIDC Discovery
+
+All the configuration details you need to use JupyterHub as an identity provider can be discovered at the "issuer url" `{JupyterHub.public_url}/hub`.
+From this information, an OIDC client can request from the endpoint
 
 ```
 {issuer_url}/.well-known/openid-configuration
 ```
 
-and receive all the information needed to implement OAuth with JupyterHub, such as the `authorization_endpoint`, `token_endpoint`, etc.
+all the information needed to implement OAuth with JupyterHub, such as the `authorization_endpoint`, `token_endpoint`, etc.
 
 When OAuth completes with the `openid` scope, included in the token response is an `id_token` field,
 which is a JWT.
@@ -401,6 +406,8 @@ Differences between API tokens, OIDC id_tokens, and JWT Bearer tokens (in Jupyte
 
 There's an advantage of JWT Bearer tokens, in that they can be verified without any requests to the Hub.
 However, this also means they cannot be _revoked_, and they can only be for a single **audience**, so they are limited to a shorter lifetime (default 1 hour, max 1 day).
+
+#### How to exchange an API Token for a JWT Bearer Token
 
 To get a JWT Bearer token, first you need a regular API token with access to some APIs.
 You can make a [Token Exchange] request, following [RFC8693] to JupyterHub's `token_endpoint`,
@@ -484,7 +491,7 @@ which can be used in the Authorization header to access the target service.
 [Token Exchange]: https://oauth.net/2/token-exchange/
 [RFC8693]: https://www.rfc-editor.org/rfc/rfc8693
 
-### Validating a JWT
+#### Validating a JWT Bearer Token
 
 If you want to validate a JWT Bearer token to protect your service, OIDC specifies how to do that,
 and the `pyjwt` package provides a useful implementation.
