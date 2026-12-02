@@ -832,7 +832,10 @@ class JupyterHubRequestValidator(RequestValidator):
         :type request: oauthlib.common.Request
         :return: The ID Token (a JWS signed JWT or JWE encrypted JWT)
         """
-        kid, private_key = next(iter(self.token_signing_keys.items()))
+        # always use the _last_ key to sign, so that new keys can be added for rotation.
+        # Incrementing filenames with a timestamp, for example, will always use the latest key.
+        kid, private_key = sorted(self.token_signing_keys.items())[-1]
+
         id_token["iss"] = self.issuer
         # must be unique across services and users
         # choice:

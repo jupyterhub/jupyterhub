@@ -1383,7 +1383,7 @@ class JupyterHub(Application):
                 self.log.info("Creating signing keys dir: %s", keys_dir)
                 keys_dir.mkdir(mode=0o700)
 
-            key_paths = list(keys_dir.glob("*.key"))
+            key_paths = sorted(keys_dir.glob("*.key"))
             if not key_paths:
                 # no keys yet, generate one
                 key_path = keys_dir / "k1.key"
@@ -1405,7 +1405,7 @@ class JupyterHub(Application):
                                 "Failed to set permissions on %s", key_path
                             )
                     f.write(pem)
-                key_paths = list(keys_dir.glob("*.key"))
+                key_paths = sorted(keys_dir.glob("*.key"))
 
             for key_path in key_paths:
                 key_id = key_path.stem
@@ -1420,11 +1420,20 @@ class JupyterHub(Application):
                 key_text.encode(), password=None
             )
             loaded_keys[key_id] = private_key
-        self.log.info(
-            "Loaded %i signing key(s): %s",
-            len(loaded_keys),
-            ' '.join(loaded_keys.keys()),
-        )
+
+        key_ids = sorted(loaded_keys)
+        if len(loaded_keys) > 1:
+            self.log.info(
+                "Loaded %i signing keys: %s (signing new tokens with %s)",
+                len(loaded_keys),
+                ' '.join(key_ids),
+                key_ids[-1],
+            )
+        else:
+            self.log.info(
+                "Loaded 1 signing key: %s",
+                key_ids[-1],
+            )
         return loaded_keys
 
     api_tokens = Dict(

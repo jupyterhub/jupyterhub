@@ -395,19 +395,17 @@ and the guessed values can change over time.
 
 Differences between API tokens, OIDC id_tokens, and JWT Bearer tokens (in JupyterHub):
 
-|                                                            | API token | id_token | JWT Bearer token |
-| ---------------------------------------------------------- | --------- | -------- | ---------------- |
-| can be verified without a request to the Hub               | ❌        | ✅       | ✅               |
-| can be used to access JupyterHub APIs or services          | ✅        | ❌       | ✅               |
-| tied to single JupyterHub service (audience)               | ❌        | ✅       | ✅               |
-| can be used to access multiple JupyterHub APIs or services | ✅        | ❌       | ❌               |
-| can be revoked                                             | ✅        | ❌       | ❌               |
-| can change permissions over time                           | ✅        | ❌       | ❌               |
+|                                                            | API token | id_token | JWT Bearer token         |
+| ---------------------------------------------------------- | --------- | -------- | ------------------------ |
+| can be verified without a request to the Hub               | ❌        | ✅       | ✅                       |
+| can be used to access JupyterHub APIs or services          | ✅        | ❌       | ✅                       |
+| tied to single JupyterHub service (audience)               | ❌        | ✅       | ✅                       |
+| can be used to access multiple JupyterHub APIs or services | ✅        | ❌       | ❌                       |
+| can be revoked                                             | ✅        | ❌       | ❌[note](#revoking-jwts) |
+| can change permissions over time                           | ✅        | ❌       | ❌                       |
 
 There's an advantage of JWT Bearer tokens, in that they can be verified without any requests to the Hub.
-However, this also means they cannot be _revoked_, and they can only be for a single **audience**, so they are limited to a shorter lifetime (default 1 hour, max 1 day).
-
-If a JWT token is somehow leaked, then as a last resort you can invalidate JWT tokens signed with the current signing key by rotating the signing key to another one.
+However, this also means they cannot be as easily _revoked_, and they can only be for a single **audience**, so they are limited to a shorter lifetime (default 1 hour, max 1 day).
 
 #### How to exchange an API Token for a JWT Bearer Token
 
@@ -496,7 +494,7 @@ which can be used in the Authorization header to access the target service.
 #### Validating a JWT Bearer Token
 
 If you want to validate a JWT Bearer token to protect your service, OIDC specifies how to do that,
-and the `pyjwt` package provides a useful implementation.
+and the `pyjwt` package provides a handy implementation.
 When accepting a JWT that was not issued directly to your service, it is important to verify:
 
 1. (most important) the signature
@@ -510,7 +508,7 @@ given a `jwt_bearer` token
 ```python
 import jwt
 
-# from the response above
+# from the token exchange response above
 jwt_bearer = r.json()["access_token"]
 
 audience = os.environ["JUPYTERHUB_CLIENT_ID"]
@@ -543,6 +541,58 @@ which will look like:
 ```
 
 and can be used to manage access to your service without any requests to the Hub.
+
+### Token signing keys
+
+JWTs are signed with private/public RSA key pairs.
+Clients check with the OIDC "JSON Web Keys" (JWKs) endpoint to retrieve the public keys to verify if a given
+JWT was issued by your JupyterHub.
+
+JupyterHub's token signing keys are configured in [](#JupyterHub.token_signing_keys),
+which is a dictionary whose keys are the key IDs, and values are PEM-formatted private RSA keys.
+
+```python
+{
+  "kid": "-----BEGIN PRIVATE KEY-----\n...",
+}
+```
+
+If `token_signing_keys` is not specified,
+JupyterHub will load any `*.key` files (PEM-formatted) from [](#JupyterHub.token_signing_keys_dir) (default: `./jupyterhub_token_keys`), using the filename for the key id (`k1.key` has key id `k1`).
+
+If this directory doesn't exist or is empty (the default for most cases), JupyterHub will generate a default RSA key in this directory, which will be used on subsequent launches,
+so most deployments should be able to use the defaults.
+
+#### Key rotation
+
+In most cases, you will probably only have one key at a time, however you can define more than one for the purposes of key rotation without disruption of keys actively in use.
+JupyterHub will always sign new JWTs with the _alphabetically last_ key id,
+so when you are issuing a new key and keeping an old key around, make sure the new key's key id sorts after the old one.
+Using the date or a timestamp in the key id is one way to ensure the most recent key is always used.
+
+Since JupyterHub JWTs currently expire at most one day after issue,
+a valid key rotation practice that maintains that no tokens ever fail signature validation before expiration:
+
+1. issue a new key with a name alphabetically after the current key, e.g. using the current date
+   ```bash
+   openssl genrsa -out "jupyterhub_token_keys/key-$(date '+%Y%m%d').key"
+   ```
+2. restart jupyterhub (from this point, the new key will be used for all new tokens, and all existing tokens remain valid)
+3. wait 24 hours (all token signed by the previous key are expired)
+4. revoke the old key (delete it and restart jupyterhub)
+
+(revoking-jwts)=
+
+#### Revoking JWTs
+
+JWTs cannot be revoked _one at a time_, but you can revoke _all_ JWTs by revoking the key that signed it.
+Removing a key from [](#JupyterHub.token_signing_keys) removes it from the JWKs endpoint,
+and the next time clients check for JupyterHub's keys,
+they won't find the revoked key and won't trust any tokens signed by it anymore.
+
+In the default case where keys are loaded from [](#JupyterHub.token_signing_keys_dir),
+it is enough to delete any keys in this directory and restart the Hub.
+JupyterHub will generate a new key, and all issued tokens will be invalidated by all clients the next time they check for the Hub's signing keys.
 
 ## Extra bits
 
@@ -602,5 +652,5 @@ This _only_ changes JupyterHub's behavior when no PKCE arguments are passed, as 
 This should work as long as `jupyterhub` is up-to-date in the user environments, and any _custom_ OAuth-enabled services also implement PKCE.
 
 ```{seealso}
-https://datatracker.ietf.org/doc/html/rfc7636#section-4
+[RFC 7636](https://datatracker.ietf.org/doc/html/rfc7636#section-4)
 ```
