@@ -87,9 +87,9 @@ paths:
       summary: OIDC UserInfo endpoint
       description: |
         Returns basic information about the user, according to the OIDC standard.
-        
+
         See also: GET /user
-        
+
         Added in JupyterHub 6.3.
       responses:
         200:
@@ -1922,7 +1922,7 @@ components:
             the whole JSON body is passed as `user_options`, which was the behavior prior to JupyterHub 6.
             If specified as `null`, or no JSON body is given,
             `user_options` will be used unmodified from the previous launch.
-    
+
     UserInfo:
       description: |
         The OIDC User Info model for the entity making the request.
