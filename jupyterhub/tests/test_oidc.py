@@ -1,9 +1,16 @@
 import asyncio
+import base64
+import hashlib
+import json
+import secrets
+import time
 from contextlib import nullcontext
+from urllib.parse import parse_qs, urlencode, urlparse
 
 import jwt
 import pytest
 from tornado import web
+from tornado.httputil import url_concat
 
 from ..apihandlers.auth import _lookup_resource
 from ..utils import is_jwt
@@ -46,19 +53,128 @@ async def test_token_signing(app):
     decoded = jwt.decode(token, signing_key, audience="abc123", algorithms=["RS256"])
 
 
-async def test_oidc_id_token(app):
-    provider = app.oauth_provider
+def oauth_authorize(app, user, service, scopes):
+    """mock an OAuth authorize request"""
+    req_id = secrets.token_hex(4)
+    nonce = "nonce-" + req_id
+    state = "state-" + req_id
+    session_id = "session-" + req_id
+
+    oauth_client = service.oauth_client
+    client_id = oauth_client.identifier
+    # PKCE
+    code_verifier = secrets.token_urlsafe(32)
+    code_challenge = hashlib.sha256(code_verifier.encode()).digest()
+    code_challenge_base64 = (
+        base64.urlsafe_b64encode(code_challenge).decode().rstrip("=")
+    )
+
+    url = url_concat(
+        public_url(app, path="api/oauth2/authorize"),
+        {
+            "nonce": nonce,
+            "state": state,
+            "client_id": client_id,
+            "redirect_uri": oauth_client.redirect_uri,
+            "code_challenge": code_challenge_base64,
+            "code_challenge_method": "S256",
+            "response_type": "code",
+        },
+    )
+    headers, body, status = app.oauth_provider.create_authorization_response(
+        url,
+        scopes=scopes,
+        credentials={'user': user, 'session_id': session_id},
+    )
+    assert status == 302, body
+    location = headers["Location"]
+    params = {
+        key: value[0] for key, value in parse_qs(urlparse(location).query).items()
+    }
+    assert "code" in params
+    return {
+        "code": params["code"],
+        "params": params,
+        "location": location,
+        "nonce": nonce,
+        "state": state,
+        "session_id": session_id,
+        "code_verifier": code_verifier,
+    }
+
+
+def oauth_token_for_code(app, user, service, authorize_params):
+    """Exchange OAuth code for token
+
+    authorize_params is the return value of oauth_authorize
+    """
+    oauth_provider = app.oauth_provider
+    oauth_client = service.oauth_client
+    client_id = oauth_client.identifier
+    client_secret = service.api_token
+
+    token_params = {
+        "code": authorize_params["code"],
+        "grant_type": "authorization_code",
+        "client_id": client_id,
+        "client_secret": client_secret,
+        "code_verifier": authorize_params["code_verifier"],
+    }
+    body = urlencode(token_params).encode()
+    headers = {'Content-Type': 'application/x-www-form-urlencoded'}
+    headers, body, status = oauth_provider.create_token_response(
+        public_url(app, path="api/oauth2/authorize"),
+        http_method="POST",
+        body=body,
+        headers=headers,
+    )
+    assert status == 200, body
+    return json.loads(body)
+
+
+def mock_oauth(app, user, service, scopes):
+    """Run a mock oauth flow
+
+    Skips the HTTP requests, calls the oauth provider directly
+    """
+    authorize_params = oauth_authorize(app, user, service, scopes)
+    token_response = oauth_token_for_code(app, user, service, authorize_params)
+    return token_response, authorize_params
+
+
+async def test_oidc_id_token(app, create_user_with_scopes, mockservice_url):
+    service = mockservice_url
+    user = create_user_with_scopes("access:services", "self")
+
     jwks_client = jwt.PyJWKClient(public_url(app, path="hub/.well-known/jwks.json"))
     # jwks_client is sync
     await asyncio.get_running_loop().run_in_executor(None, jwks_client.fetch_data)
     keys = jwks_client.get_signing_keys()
     assert keys
-    kid, key = next(iter(app.token_signing_keys_loaded.items()))
-    payload = {"aud": "abc123"}
-    token = jwt.encode(payload, key, headers={"kid": kid}, algorithm="RS256")
-    signing_key = jwks_client.get_signing_key_from_jwt(token)
+
+    start = time.time()
+    token_response, authorize_params = mock_oauth(app, user, service, ["openid"])
+    assert "id_token" in token_response
+    id_token = token_response["id_token"]
+    signing_key = jwks_client.get_signing_key_from_jwt(id_token)
     # resolve signing key with jwks client
-    decoded = jwt.decode(token, signing_key, audience="abc123", algorithms=["RS256"])
+    claims = jwt.decode(
+        id_token, signing_key, audience=service.oauth_client_id, algorithms=["RS256"]
+    )
+
+    # validate OIDC claims
+    assert claims["sub"] == user.sub
+    assert claims["aud"] == service.oauth_client_id
+    assert claims["iss"] == app.oauth_provider.issuer
+    assert claims["nonce"] == authorize_params["nonce"]
+    expires_in = 1209600  # default
+    expires_at = time.time() + expires_in
+    # give it 1 minute of leeway for very slow CI, weird clock stuff
+    assert expires_at - 60 <= claims["exp"] <= expires_at + 60
+    assert start - 60 <= claims["iat"] <= start + 60
+    # validate custom claims
+    assert claims["username"] == user.name
+    assert claims["kind"] == "user"
 
 
 async def token_exchange(app, subject_token, check=True, scopes=None, **params):
