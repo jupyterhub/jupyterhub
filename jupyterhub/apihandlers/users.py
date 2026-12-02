@@ -37,7 +37,7 @@ class SelfAPIHandler(APIHandler):
     Based on the authentication info. Acts as a 'whoami' for auth tokens.
     """
 
-    # accept any jwt audience on the userinfo endpoint
+    # accept any jwt audience on the identify endpoint
     jwt_audience = None
     jwt_decode_options = {"verify_aud": False}
 
@@ -51,11 +51,9 @@ class SelfAPIHandler(APIHandler):
             # ensure we have the minimal 'identify' scopes for the token owner
             identify_scopes = scopes.identify_scopes(user)
             get_model = self.service_model
-            sub = f"service/{user.name}"
         else:
             identify_scopes = scopes.identify_scopes(user.orm_user)
             get_model = self.user_model
-            sub = user.name
 
         # ensure we have permission to identify ourselves
         # all tokens can do this on this endpoint
@@ -79,10 +77,6 @@ class SelfAPIHandler(APIHandler):
         else:
             model["token_id"] = None
             model["session_id"] = None
-
-        # add OIDC fields, since this is our userinfo endpoint
-        # just 'sub' for now, but may add profile fields later
-        model["sub"] = sub
 
         # add scopes to identify model,
         # but not the scopes we added to ensure we could read our own model

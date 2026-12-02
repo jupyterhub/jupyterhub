@@ -7,10 +7,11 @@ OpenID Connect (OIDC) handlers
 import json
 
 from jwt.algorithms import RSAAlgorithm
+from tornado import web
 
 from .. import scopes
 from ..oauth.provider import GrantType
-from ..utils import url_path_join
+from ..utils import token_authenticated, url_path_join
 from .base import APIHandler
 
 
@@ -24,7 +25,6 @@ class OpenIDConfigurationHandler(APIHandler):
 
     def get(self):
         oauth_provider = self.settings["oauth_provider"]
-        public_url = self.settings["public_url"]
         hub_url = oauth_provider.issuer
         oauth2 = url_path_join(hub_url, "api/oauth2")
         available_scopes = sorted(scopes.scope_definitions.keys())
@@ -34,7 +34,7 @@ class OpenIDConfigurationHandler(APIHandler):
             "issuer": oauth_provider.issuer,
             "authorization_endpoint": url_path_join(oauth2, "authorize"),
             "token_endpoint": url_path_join(oauth2, "token"),
-            "userinfo_endpoint": url_path_join(hub_url, "api/user"),
+            "userinfo_endpoint": url_path_join(hub_url, "api/userinfo"),
             "jwks_uri": url_path_join(hub_url, ".well-known/jwks.json"),
             "response_types_supported": [
                 "code",
@@ -55,7 +55,7 @@ class OpenIDConfigurationHandler(APIHandler):
                 "iat",
                 "iss",
                 "kind",
-                "name",
+                "username",
                 "sub",
             ],
             "code_challenge_methods_supported": ["S256"],
@@ -81,7 +81,36 @@ class JWKSHandler(APIHandler):
         self.write(json.dumps({"keys": jwks}))
 
 
+class UserInfoAPIHandler(APIHandler):
+    """
+    OIDC UserInfo endpoint
+
+    similar to, but not the same as, /api/user
+
+    This endpoint follows the OIDC spec, and provides less info.
+    """
+
+    # accept any jwt audience on the userinfo endpoint
+    jwt_audience = None
+    jwt_decode_options = {"verify_aud": False}
+
+    @token_authenticated
+    async def get(self):
+        user = self.current_user
+        if user is None:
+            raise web.HTTPError(403)
+
+        model = {
+            "sub": user.sub,
+            "kind": user.kind,
+            "username": user.name,
+            "scopes": sorted(self.expanded_scopes),
+        }
+        self.write(json.dumps(model))
+
+
 default_handlers = [
     (r"/.well-known/openid-configuration", OpenIDConfigurationHandler),
     (r"/.well-known/jwks.json", JWKSHandler),
+    (r"/api/userinfo", UserInfoAPIHandler),
 ]

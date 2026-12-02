@@ -156,10 +156,11 @@ async def test_token_exchange_scopes(
     assert jwt_claims["username"] == user.name
     assert sorted(jwt_claims["scopes"]) == sorted(expect_scopes)
     # now make another request with this token
-    r = await api_request(app, "user", headers={"Authorization": f"Bearer {token}"})
+    r = await api_request(app, "userinfo", headers={"Authorization": f"Bearer {token}"})
     assert r.ok
     response = r.json()
-    assert response["name"] == user.name
+    assert response["sub"] == user.name
+    assert response["username"] == user.name
     assert sorted(response["scopes"]) == sorted(expect_scopes)
 
 
@@ -172,10 +173,11 @@ async def test_token_exchange_hub(app, create_user_with_scopes, admin_user):
     assert jwt_claims["scopes"] == ["read:users:name"]
     assert jwt_claims["sub"] == user.name
     # now make another request with this token
-    r = await api_request(app, "user", headers={"Authorization": f"Bearer {token}"})
+    r = await api_request(app, "userinfo", headers={"Authorization": f"Bearer {token}"})
     assert r.ok
     response = r.json()
-    assert response["name"] == user.name
+    assert response["sub"] == user.name
+    assert response["username"] == user.name
     assert response["scopes"] == ["read:users:name"]
     # make sure endpoints are appropriately protected
     r = await api_request(
@@ -214,10 +216,11 @@ async def test_token_exchange_service(
     assert jwt_claims["scopes"] == expected_scopes
     # make sure user_info works,
     # even though audience is not 'jupyterhub'
-    r = await api_request(app, "user", headers={"Authorization": f"Bearer {token}"})
+    r = await api_request(app, "userinfo", headers={"Authorization": f"Bearer {token}"})
     assert r.ok
     response = r.json()
-    assert response["name"] == user.name
+    assert "name" not in response
+    assert response["username"] == user.name
     assert response["scopes"] == expected_scopes
 
     # can access service
@@ -227,6 +230,7 @@ async def test_token_exchange_service(
     )
     assert r.ok
     reply = r.json()
+    # still uses /api/user
     assert reply["name"] == user.name
 
     # cannot access jupyterhub

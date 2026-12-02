@@ -310,6 +310,11 @@ class User(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(Unicode(255), unique=True)
 
+    @property
+    def sub(self):
+        """OIDC sub for users is just the name"""
+        return self.name
+
     roles = relationship(
         'Role',
         secondary='user_role_map',
@@ -550,6 +555,11 @@ class Service(Base):
 
     # used in some model fields to differentiate 'whoami'
     kind = "service"
+
+    @property
+    def sub(self):
+        """OIDC sub for services is service/$name"""
+        return f"service/{self.name}"
 
     def new_api_token(self, token=None, **kwargs):
         """Create a new API token
