@@ -408,6 +408,7 @@ There's an advantage of JWT Bearer tokens, in that they can be verified without 
 However, this also means they cannot be _revoked_, and they can only be for a single **audience**, so they are limited to a shorter lifetime (default 1 hour, max 1 day).
 
 If a JWT token is somehow leaked, then as a last resort you can invalidate JWT tokens signed with the current signing key by rotating the signing key to another one.
+
 #### How to exchange an API Token for a JWT Bearer Token
 
 To get a JWT Bearer token, first you need a regular API token with access to some APIs.
