@@ -1,6 +1,9 @@
 from secrets import compare_digest
 
+from pyrate_limiter import Duration, Limiter, Rate
+from tornado.web import HTTPError
 from traitlets import Dict, List, Unicode, validate
+from traitlets.traitlets import Instance, default
 
 from ..auth import Authenticator
 
@@ -134,6 +137,12 @@ class SharedPasswordAuthenticator(Authenticator):
 
         return new
 
+    limiter = Instance(Limiter)
+
+    @default("limiter")
+    def _limiter_default(self):
+        return Limiter(Rate(1, Duration.SECOND))
+
     def check_allow_config(self):
         """Validate and warn about any suspicious allow config"""
         super().check_allow_config()
@@ -175,9 +184,20 @@ class SharedPasswordAuthenticator(Authenticator):
         password = data["password"]
         if username in self.admin_users:
             # Admin user
+            if not (
+                await self.limiter.try_acquire_async("admin-password", blocking=False)
+            ):
+                raise HTTPError(429, "Too many requests, try again soon")
             if self.admin_password and compare_digest(password, self.admin_password):
                 return {"name": username, "admin": True, "groups": []}
         else:
+            if not (
+                await self.limiter.try_acquire_async(
+                    "non-admin-password", blocking=False
+                )
+            ):
+                raise HTTPError(429, "Too many requests, try again soon")
+
             if self.user_password and compare_digest(password, self.user_password):
                 # Anyone logging in with the standard password is *never* admin
                 return {"name": username, "admin": False, "groups": []}
