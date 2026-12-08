@@ -626,6 +626,9 @@ async def test_revoke_blocked_users(username, groupname, new_hub):
     ]
     app = await new_hub(config=config)
     user = app.users[username]
+    kept_user = app.users[kept_username]
+    share = orm.Share.grant(app.db, kept_user.spawner.orm_spawner, user.orm_user)
+    assert user.shared_with_me == [share]
 
     # load some credentials, start server
     await user.spawn()
@@ -661,6 +664,7 @@ async def test_revoke_blocked_users(username, groupname, new_hub):
     user2 = app2.users[user.name]
     assert user2.roles == []
     assert user2.groups == []
+    assert user2.shared_with_me == []
     assert user2.admin is False
     user_scopes = get_scopes_for(user2)
     assert user_scopes == set()
