@@ -1021,7 +1021,13 @@ class BaseHandler(RequestHandler):
     async def login_user(self, data=None):
         """Login a user"""
         login_start_time = time.perf_counter()
-        authenticated = await self.authenticate(data)
+        try:
+            authenticated = await self.authenticate(data)
+        except Exception as e:
+            login_error = e
+            authenticated = None
+        else:
+            login_error = None
 
         if authenticated:
             user = await self.auth_to_user(authenticated)
@@ -1029,7 +1035,6 @@ class BaseHandler(RequestHandler):
             LOGIN_DURATION_SECONDS.labels(status=LoginStatus.success).observe(
                 time.perf_counter() - login_start_time
             )
-
             self.log.info("User logged in: %s", user.name)
             user._auth_refreshed = time.monotonic()
             return user
@@ -1042,6 +1047,8 @@ class BaseHandler(RequestHandler):
             LOGIN_DURATION_SECONDS.labels(status=LoginStatus.failure).observe(
                 time.perf_counter() - login_start_time
             )
+            if login_error:
+                raise login_error
 
     # ---------------------------------------------------------------
     # spawning-related
