@@ -106,6 +106,7 @@ class LoginHandler(BaseHandler):
             # regular login form submission
             # render login form with error message
             ns["login_error"] = ns.get("message") or ns.get("status_message", "")
+            ns["login_error_html"] = ns.get("message_html", "")
             ns["username"] = self.get_argument("username", strip=True, default="")
             return self._render(**ns)
         else:
@@ -126,11 +127,12 @@ class LoginHandler(BaseHandler):
             else:
                 raise
 
-    def _render(self, login_error=None, username=None, **kwargs):
+    def _render(self, login_error=None, username=None, login_error_html=None, **kwargs):
         context = {
             "next": url_escape(self.get_argument('next', default='')),
             "username": username,
             "login_error": login_error,
+            "login_error_html": login_error_html,
             "login_url": self.settings['login_url'],
             "authenticator_login_url": url_concat(
                 self.authenticator.login_url(self.hub.base_url),
