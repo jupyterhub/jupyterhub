@@ -131,11 +131,11 @@ async def test_move_certs(tmp_path, case, ok):
         case _:
             raise ValueError(f"Unexpected case: {case}")
     user = mock.Mock()
-    username = os.getlogin()
+    pw_user = pwd.getpwuid(os.getuid())
+    username = pw_user.pw_name
     user.name = username
     spawner = LocalProcessSpawner(user=user)
     # mock pwd
-    pw_user = pwd.getpwnam(username)
     mock_pw = mock.create_autospec(pw_user, instance=True)
     for attr in ("pw_uid", "pw_gid"):
         setattr(mock_pw, attr, getattr(pw_user, attr))
