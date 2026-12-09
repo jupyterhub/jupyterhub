@@ -81,6 +81,26 @@ paths:
       security:
         - oauth2:
             - read:hub
+  /userinfo:
+    get:
+      operationId: userinfo
+      summary: OIDC UserInfo endpoint
+      description: |
+        Returns basic information about the user, according to the OIDC standard.
+
+        See also: GET /user
+
+        Added in JupyterHub 6.3.
+      responses:
+        200:
+          description: |
+            The authenticated user or service's information is returned, according to the OIDC standard.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserInfo"
+      security:
+        - oauth2: []
   /user:
     get:
       operationId: get-current-user
@@ -1903,6 +1923,37 @@ components:
             If specified as `null`, or no JSON body is given,
             `user_options` will be used unmodified from the previous launch.
 
+    UserInfo:
+      description: |
+        The OIDC User Info model for the entity making the request.
+      type: object
+      properties:
+        kind:
+          type: string
+          description: |
+            'user' or 'service' depending on the entity which owns the token
+          enum:
+            - user
+            - service
+        sub:
+          type: string
+          description: |
+            Unique, stable identifier for the requesting user or service.
+            Either the username if it is a user, or 'service/servicename'.
+        username:
+          type: string
+          description: |
+            The name of the user or service (same as sub for users).
+        scopes:
+          type: array
+          description: |
+            The list of all expanded scopes the request access token has access to.
+          items:
+            type: string
+          example:
+            - "read:users"
+            - "access:servers!user=name"
+
     RequestIdentity:
       description: |
         The model for the entity making the request.
@@ -2254,6 +2305,9 @@ components:
           tokenUrl: /hub/api/oauth2/token
           scopes:
             (no_scope): Identify the owner of the requesting entity.
+            openid: Identify the owner of the requesting entity. Added in 
+              JupyterHub 6.3, equivalent to prior default of specifying no 
+              scope.
             self: The user’s own resources _(metascope for users, resolves to 
               (no_scope) for services)_
             inherit: Everything that the token-owning entity can access 

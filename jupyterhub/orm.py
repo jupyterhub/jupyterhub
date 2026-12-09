@@ -310,6 +310,11 @@ class User(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(Unicode(255), unique=True)
 
+    @property
+    def sub(self):
+        """OIDC sub for users is just the name"""
+        return self.name
+
     roles = relationship(
         'Role',
         secondary='user_role_map',
@@ -550,6 +555,11 @@ class Service(Base):
 
     # used in some model fields to differentiate 'whoami'
     kind = "service"
+
+    @property
+    def sub(self):
+        """OIDC sub for services is service/$name"""
+        return f"service/{self.name}"
 
     def new_api_token(self, token=None, **kwargs):
         """Create a new API token
@@ -1197,6 +1207,9 @@ class APIToken(Hashed, Base):
         oauth_client=None,
     ):
         """Generate a new API token for a user or service"""
+        # need lazy import
+        from .scopes import Scope
+
         assert user or service
         assert not (user and service)
         db = inspect(user or service).session
@@ -1221,7 +1234,7 @@ class APIToken(Hashed, Base):
             # use the default 'token' role to specify default permissions for API tokens
             default_token_role = Role.find(db, 'token')
             if not default_token_role:
-                scopes = ["inherit"]
+                scopes = [Scope.inherit]
             else:
                 scopes = roles_to_scopes([default_token_role])
         elif roles is not None:
@@ -1327,6 +1340,9 @@ class OAuthCode(Expiring, Base):
     # PKCE added in 5.3
     code_challenge = Column(Unicode(255), nullable=True)
     code_challenge_method = Column(Unicode(64), nullable=True)
+
+    # Nonce added in 6.3
+    nonce = Column(Unicode(64), nullable=True)
 
     @staticmethod
     def now():
