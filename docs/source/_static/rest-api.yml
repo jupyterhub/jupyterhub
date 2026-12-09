@@ -2299,7 +2299,9 @@ components:
             read:groups:name: Read group names.
             delete:groups: Delete groups.
             admin:services: Create, read, update, delete services, not including
-              services defined from config files.
+              services defined from config files. This allows creation of 
+              services that have more privileged scopes than the caller, and 
+              should be considered equivalent to superuser.
             list:services: List services, including at least their names.
             read:services: Read service models.
             read:services:name: Read service names.
