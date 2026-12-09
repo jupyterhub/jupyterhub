@@ -2486,6 +2486,9 @@ class JupyterHub(Application):
                     f"Removing blocked user {user.name} from groups: {', '.join(group.name for group in user.groups)}"
                 )
                 user.groups = []
+            if user.shared_with_me:
+                self.log.warning(f"Removing permissions shared with {user.name}")
+                user.shared_with_me = []
 
         db.commit()
 

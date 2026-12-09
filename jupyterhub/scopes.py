@@ -133,7 +133,7 @@ scope_definitions = {
         'description': "Delete groups.",
     },
     'admin:services': {
-        'description': 'Create, read, update, delete services, not including services defined from config files.',
+        'description': 'Create, read, update, delete services, not including services defined from config files. This allows creation of services that have more privileged scopes than the caller, and should be considered equivalent to superuser.',
         'subscopes': ['list:services', 'read:services', 'read:roles:services'],
     },
     'list:services': {
