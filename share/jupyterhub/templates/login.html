@@ -30,7 +30,15 @@
                 Warning: JupyterHub seems to be served over an unsecured HTTP connection.
                 We strongly recommend enabling HTTPS for JupyterHub.
               </p>
-              {% if login_error %}<p class="login_error">{{ login_error }}</p>{% endif %}
+              {% if login_error or login_error_html -%}
+                <p class="login_error">
+                  {%- if login_error_html -%}
+                    {{ login_error_html | safe }}
+                  {%- else -%}
+                    {{ login_error }}
+                  {%- endif -%}
+                </p>
+              {%- endif %}
               <input type="hidden" name="_xsrf" value="{{ xsrf }}" />
               {# Allow full override of the "label" and "input" elements of the username and password fields. #}
               {% block username_input %}

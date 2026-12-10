@@ -148,6 +148,18 @@ class DictionaryAuthenticator(Authenticator):
             return None
 ```
 
+(auth-errors)=
+
+#### Customizing error messages
+
+You can control the error message shown to users on a failure to login by raising an {class}`HTTPError` in `authenticate` or `post_auth_hook`.
+Plain text or HTML errors can be used, just as in [custom Spawn exceptions](spawn-errors).
+
+```{versionchanged} 6.3
+HTML error message support is added to login errors.
+Prior to 6.3, only plain text error messages would be displayed.
+```
+
 #### Normalize usernames
 
 Since the Authenticator and Spawner both use the same username,
