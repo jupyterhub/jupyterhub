@@ -3469,7 +3469,9 @@ class JupyterHub(Application):
         """
         Instantiate standalone metrics application object to serve on a dedicated port
         """
-        self.metrics_application = web.Application([(r'/metrics', StandaloneMetricsHandler)])
+        self.metrics_application = web.Application(
+            [(r'/metrics', StandaloneMetricsHandler)]
+        )
 
     def init_pycurl(self):
         """Configure tornado to use pycurl by default, if available"""
@@ -4029,10 +4031,16 @@ class JupyterHub(Application):
                     self.metrics_port, address=self.metrics_host
                 )
                 self.log.info(
-                    "Hub metrics served on %s:%d/metrics", self.metrics_host, self.metrics_port
+                    "Hub metrics served on %s:%d/metrics",
+                    self.metrics_host,
+                    self.metrics_port,
                 )
             except Exception:
-                self.log.error("Failed to serve standalone hub metrics on %s:%d", self.metrics_host, self.metrics_port)
+                self.log.error(
+                    "Failed to serve standalone hub metrics on %s:%d",
+                    self.metrics_host,
+                    self.metrics_port,
+                )
                 raise
 
         # start the service(s)

@@ -150,6 +150,7 @@ async def test_active_users(app):
         == baseline[metrics.ActiveUserPeriods.thirty_days] + 5
     )
 
+
 # TODO: parametrize
 async def test_metrics_standalone(
     app,
@@ -168,9 +169,7 @@ async def test_metrics_standalone(
         token = user.new_api_token()
         headers["Authorization"] = f"token {token}"
 
-    with mock.patch.dict(
-        app.tornado_settings, {"authenticate_prometheus": False}
-    ):
+    with mock.patch.dict(app.tornado_settings, {"authenticate_prometheus": False}):
         r = await get_page("metrics", app, headers=headers)
     if success:
         assert r.status_code == 200
