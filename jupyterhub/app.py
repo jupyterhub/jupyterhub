@@ -70,6 +70,7 @@ from .auth import Authenticator, PAMAuthenticator
 from .crypto import CryptKeeper
 
 # For faking stats
+from .handlers.metrics import StandaloneMetricsHandler
 from .handlers.static import CacheControlStaticFilesHandler, LogoHandler
 from .httpclient import JupyterHubHTTPClient
 from .log import CoroutineLogFormatter, log_request
@@ -1364,6 +1365,18 @@ class JupyterHub(Application):
         True, help="Authentication for prometheus metrics"
     ).tag(config=True)
 
+    metrics_host = Unicode(
+        "",
+        allow_none=True,
+        help="Serve metrics on this host, ignores if metrics_port is not set",
+    ).tag(config=True)
+
+    metrics_port = Integer(
+        None,
+        allow_none=True,
+        help="Serve metrics on this port (authentication not supported)",
+    ).tag(config=True)
+
     @observe('api_tokens')
     def _deprecate_api_tokens(self, change):
         self.log.warning(
@@ -1722,6 +1735,7 @@ class JupyterHub(Application):
 
     _log_formatter_cls = CoroutineLogFormatter
     http_server = None
+    metrics_http_server = None
     proxy_process = None
     io_loop = None
 
@@ -3423,6 +3437,7 @@ class JupyterHub(Application):
             spawn_throttle_retry_range=self.spawn_throttle_retry_range,
             active_server_limit=self.active_server_limit,
             authenticate_prometheus=self.authenticate_prometheus,
+            metrics_port=self.metrics_port,
             internal_ssl=self.internal_ssl,
             internal_certs_location=self.internal_certs_location,
             internal_authorities=self.internal_ssl_authorities,
@@ -3448,6 +3463,14 @@ class JupyterHub(Application):
         """Instantiate the tornado Application object"""
         self.tornado_application = web.Application(
             self.handlers, **self.tornado_settings
+        )
+
+    def init_metrics_application(self):
+        """
+        Instantiate standalone metrics application object to serve on a dedicated port
+        """
+        self.metrics_application = web.Application(
+            [(r'/metrics', StandaloneMetricsHandler)]
         )
 
     def init_pycurl(self):
@@ -3626,6 +3649,7 @@ class JupyterHub(Application):
         self.init_tornado_settings()
         self.init_handlers()
         self.init_tornado_application()
+        self.init_metrics_application()
 
         self.check_invalid_named_servers()
 
@@ -3997,6 +4021,28 @@ class JupyterHub(Application):
             self.log.error("Failed to bind hub to %s", self.hub.bind_url)
             raise
 
+        # Start metrics server if configured to run on a different port
+        if self.metrics_port:
+            try:
+                self.metrics_http_server = tornado.httpserver.HTTPServer(
+                    self.metrics_application,
+                )
+                self.metrics_http_server.listen(
+                    self.metrics_port, address=self.metrics_host
+                )
+                self.log.info(
+                    "Hub metrics served on %s:%d/metrics",
+                    self.metrics_host,
+                    self.metrics_port,
+                )
+            except Exception:
+                self.log.error(
+                    "Failed to serve standalone hub metrics on %s:%d",
+                    self.metrics_host,
+                    self.metrics_port,
+                )
+                raise
+
         # start the service(s)
         for service_name, service in self._service_map.items():
             service_ready = await self.start_service(service_name, service, ssl_context)
@@ -4143,6 +4189,8 @@ class JupyterHub(Application):
             return
         if self.http_server:
             self.http_server.stop()
+        if self.metrics_http_server:
+            self.metrics_http_server.stop()
         if self.metrics_collector:
             self.metrics_collector.stop()
         self.io_loop.add_callback(self.shutdown_cancel_tasks)
