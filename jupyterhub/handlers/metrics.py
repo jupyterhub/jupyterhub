@@ -34,13 +34,6 @@ class StandaloneMetricsHandler(web.RequestHandler):
         self.write(generate_latest(REGISTRY))
 
 
-def metrics_application():
-    """
-    Standalone application for when metrics are served on a dedicated port
-    """
-    return web.Application([(r'/metrics', StandaloneMetricsHandler)])
-
-
 default_handlers = [
     (r'/metrics$', MetricsHandler),
     (r'/api/metrics$', MetricsHandler),

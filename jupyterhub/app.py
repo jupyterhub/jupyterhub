@@ -68,7 +68,7 @@ from .auth import Authenticator, PAMAuthenticator
 from .crypto import CryptKeeper
 
 # For faking stats
-from .handlers.metrics import metrics_application
+from .handlers.metrics import StandaloneMetricsHandler
 from .handlers.static import CacheControlStaticFilesHandler, LogoHandler
 from .log import CoroutineLogFormatter, log_request
 from .metrics import (
@@ -3339,6 +3339,12 @@ class JupyterHub(Application):
             self.handlers, **self.tornado_settings
         )
 
+    def init_metrics_application(self):
+        """
+        Instantiate standalone metrics application object to serve on a dedicated port
+        """
+        self.metrics_application = web.Application([(r'/metrics', StandaloneMetricsHandler)])
+
     def init_pycurl(self):
         """Configure tornado to use pycurl by default, if available"""
         # use pycurl by default, if available:
@@ -3441,6 +3447,7 @@ class JupyterHub(Application):
         self.init_tornado_settings()
         self.init_handlers()
         self.init_tornado_application()
+        self.init_metrics_application()
 
         # init_spawners can take a while
         init_spawners_timeout = self.init_spawners_timeout
@@ -3789,13 +3796,13 @@ class JupyterHub(Application):
         if self.metrics_port:
             try:
                 self.metrics_http_server = tornado.httpserver.HTTPServer(
-                    metrics_application()
+                    self.metrics_application,
                 )
                 self.metrics_http_server.listen(
                     self.metrics_port, address=self.metrics_host
                 )
                 self.log.info(
-                    "Hub metrics listening on %s:%d", self.metrics_host, self.metrics_port
+                    "Hub metrics served on %s:%d/metrics", self.metrics_host, self.metrics_port
                 )
             except Exception:
                 self.log.error("Failed to serve standalone hub metrics on %s:%d", self.metrics_host, self.metrics_port)
