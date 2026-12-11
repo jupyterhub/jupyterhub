@@ -17,7 +17,7 @@ class MetricsHandler(BaseHandler):
     @metrics_authentication
     async def get(self):
         if self.settings.get("metrics_port"):
-            raise web.HTTPError(404, "Metrics are disabled on the default port")
+            raise web.HTTPError(404, "'metrics' not found")
         else:
             self.set_header('Content-Type', CONTENT_TYPE_LATEST)
             self.write(generate_latest(REGISTRY))
@@ -38,7 +38,7 @@ def metrics_application():
     """
     Standalone application for when metrics are served on a dedicated port
     """
-    return web.Application([('/metrics', StandaloneMetricsHandler)])
+    return web.Application([(r'/metrics', StandaloneMetricsHandler)])
 
 
 default_handlers = [
