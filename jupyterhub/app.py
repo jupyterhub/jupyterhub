@@ -70,7 +70,6 @@ from .auth import Authenticator, PAMAuthenticator
 from .crypto import CryptKeeper
 
 # For faking stats
-from .emptyclass import EmptyClass
 from .handlers.metrics import metrics_application
 from .handlers.static import CacheControlStaticFilesHandler, LogoHandler
 from .httpclient import JupyterHubHTTPClient
@@ -1369,13 +1368,13 @@ class JupyterHub(Application):
     metrics_host = Unicode(
         "",
         allow_none=True,
-        help="Serve metrics on this host, ignores if metrics_port not set",
+        help="Serve metrics on this host, ignores if metrics_port is not set",
     ).tag(config=True)
 
     metrics_port = Integer(
         None,
         allow_none=True,
-        help="Server metric on this port (authentication not supported)",
+        help="Serve metrics on this port (authentication not supported)",
     ).tag(config=True)
 
     @observe('api_tokens')
@@ -4015,15 +4014,19 @@ class JupyterHub(Application):
 
         # Start metrics server if configured to run on a different port
         if self.metrics_port:
-            self.metrics_http_server = tornado.httpserver.HTTPServer(
-                metrics_application()
-            )
-            self.metrics_http_server.listen(
-                self.metrics_port, address=self.metrics_host
-            )
-            self.log.info(
-                "Hub metrics listening on %s:%d", self.metrics_host, self.metrics_port
-            )
+            try:
+                self.metrics_http_server = tornado.httpserver.HTTPServer(
+                    metrics_application()
+                )
+                self.metrics_http_server.listen(
+                    self.metrics_port, address=self.metrics_host
+                )
+                self.log.info(
+                    "Hub metrics listening on %s:%d", self.metrics_host, self.metrics_port
+                )
+            except Exception:
+                self.log.error("Failed to serve standalone hub metrics on %s:%d", self.metrics_host, self.metrics_port)
+                raise
 
         # start the service(s)
         for service_name, service in self._service_map.items():
