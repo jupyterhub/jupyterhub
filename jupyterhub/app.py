@@ -1477,7 +1477,7 @@ class JupyterHub(Application):
         None,
         allow_none=True,
         help="""
-        Serve metrics on this port (authentication not supported).
+        Serve metrics on this port (/metrics, authentication not supported).
         If set, metrics are not served at the default URL.
         
         .. versionadded:: 6.3
