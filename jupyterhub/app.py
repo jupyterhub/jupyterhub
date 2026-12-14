@@ -3649,7 +3649,8 @@ class JupyterHub(Application):
         self.init_tornado_settings()
         self.init_handlers()
         self.init_tornado_application()
-        self.init_metrics_application()
+        if self.metrics_port:
+            self.init_metrics_application()
 
         self.check_invalid_named_servers()
 
