@@ -3805,10 +3805,16 @@ class JupyterHub(Application):
                     self.metrics_port, address=self.metrics_host
                 )
                 self.log.info(
-                    "Hub metrics served on http://%s:%d/metrics", self.metrics_host, self.metrics_port
+                    "Hub metrics served on http://%s:%d/metrics",
+                    self.metrics_host,
+                    self.metrics_port,
                 )
             except Exception as e:
-                self.log.error(f"Failed to serve standalone hub metrics on %s:%d -- {e}", self.metrics_host, self.metrics_port)
+                self.log.error(
+                    f"Failed to serve standalone hub metrics on %s:%d -- {e}",
+                    self.metrics_host,
+                    self.metrics_port,
+                )
                 raise
 
         # start the service(s)

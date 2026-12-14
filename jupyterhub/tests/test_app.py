@@ -622,6 +622,7 @@ async def test_metrics_standalone():
     # disable task cleanup, which can't run during a test
     async def noop():
         pass
+
     hub.shutdown_cancel_tasks = noop
 
     try:
