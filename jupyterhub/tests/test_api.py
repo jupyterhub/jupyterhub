@@ -1074,6 +1074,55 @@ async def test_user_get_auth_state(app, auth_state_enabled):
     assert 'auth_state' not in r.json()
 
 
+@mark.user
+async def test_self_get_auth_state(app, auth_state_enabled):
+    auth_state = {'secret': 'hello'}
+    db = app.db
+
+    # Admin user calling /api/user gets populated auth_state
+    admin_user = find_user(db, 'admin', app=app)
+    assert admin_user is not None
+    await admin_user.save_auth_state(auth_state)
+
+    r = await api_request(app, 'user')
+    assert r.status_code == 200
+    assert r.json()['auth_state'] == auth_state
+
+    # Regular user without admin:auth_state does not receive auth_state
+    user = add_user(db, app=app, name='self_auth_user')
+    await user.save_auth_state(auth_state)
+    plain_token = user.new_api_token(scopes=['self'])
+    r = await api_request(
+        app, 'user', headers={'Authorization': f'token {plain_token}'}
+    )
+    assert r.status_code == 200
+    assert 'auth_state' not in r.json()
+
+    # User token with admin:auth_state!user scope receives populated auth_state
+    role = orm.Role(
+        name='self-auth-state',
+        scopes=['self', 'admin:auth_state!user'],
+    )
+    db.add(role)
+    user.roles.append(role)
+    db.commit()
+
+    scoped_token = user.new_api_token(scopes=['self', 'admin:auth_state!user'])
+    r = await api_request(
+        app, 'user', headers={'Authorization': f'token {scoped_token}'}
+    )
+    assert r.status_code == 200
+    assert r.json()['auth_state'] == auth_state
+
+    # When no auth_state is stored, auth_state is None
+    await user.save_auth_state(None)
+    r = await api_request(
+        app, 'user', headers={'Authorization': f'token {scoped_token}'}
+    )
+    assert r.status_code == 200
+    assert r.json()['auth_state'] is None
+
+
 async def test_spawn(app):
     db = app.db
     name = 'wash'
