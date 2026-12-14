@@ -4043,6 +4043,8 @@ class JupyterHub(Application):
                     self.metrics_port,
                 )
                 raise
+        else:
+            self.log.debug("No standalone metrics server.")
 
         # start the service(s)
         for service_name, service in self._service_map.items():

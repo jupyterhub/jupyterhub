@@ -690,7 +690,6 @@ async def test_metrics_standalone():
 
     hub = MockHub(metrics_port=metrics_port, authenticate_prometheus=False)
     metrics_url = f"http://{metrics_host}:{metrics_port}/metrics"
-    print(f'{metrics_url=}')
 
     # disable task cleanup, which can't run during a test
     async def noop():
