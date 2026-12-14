@@ -613,9 +613,11 @@ async def test_revoke_blocked_users(username, groupname, new_hub):
 
 async def test_metrics_standalone():
     metrics_port = random_port()
+    metrics_host = '127.0.0.1'
 
     hub = MockHub(metrics_port=metrics_port, authenticate_prometheus=False)
-    metrics_url = f"http://127.0.0.1:{metrics_port}/metrics"
+    metrics_url = f"http://{metrics_host}:{metrics_port}/metrics"
+    print(f'{metrics_url=}')
 
     # disable task cleanup, which can't run during a test
     async def noop():
@@ -625,7 +627,7 @@ async def test_metrics_standalone():
     try:
         await hub.initialize([])
         await hub.start()
-        hub_metrics_url = f"{hub.public_url}/metrics"
+        hub_metrics_url = f"{hub.bind_url}/hub/metrics"
         assert hub.metrics_port == metrics_port
         assert hub.metrics_application is not None
         assert hub.metrics_http_server is not None
