@@ -22,8 +22,10 @@ from jupyterhub.scopes import get_scopes_for
 
 from .. import orm
 from ..app import COOKIE_SECRET_BYTES, JupyterHub
+from ..utils import random_port
 from .mocking import MockHub
 from .test_api import add_user
+from .utils import async_requests
 
 
 def test_help_all():
@@ -680,3 +682,32 @@ async def test_revoke_blocked_users(username, groupname, new_hub):
     kept_user = app2.users[kept_username]
     assert 'user' in [r.name for r in kept_user.roles]
     await app2.stop()
+
+
+async def test_metrics_standalone():
+    metrics_port = random_port()
+    metrics_host = '127.0.0.1'
+
+    hub = MockHub(metrics_port=metrics_port, authenticate_prometheus=False)
+    metrics_url = f"http://{metrics_host}:{metrics_port}/metrics"
+
+    # disable task cleanup, which can't run during a test
+    async def noop():
+        pass
+
+    hub.shutdown_cancel_tasks = noop
+
+    try:
+        await hub.initialize([])
+        await hub.start()
+        hub_metrics_url = f"{hub.bind_url}/hub/metrics"
+        assert hub.metrics_port == metrics_port
+        assert hub.metrics_application is not None
+        assert hub.metrics_http_server is not None
+        r = await async_requests.get(metrics_url)
+        assert r.status_code == 200
+        r = await async_requests.get(hub_metrics_url)
+        assert r.status_code == 404
+    finally:
+        # make sure we cleanup
+        await hub.stop()
