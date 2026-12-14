@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 import pytest
 from bs4 import BeautifulSoup
+from requests import HTTPError
 from tornado import web
 from tornado.httputil import url_concat
 
@@ -767,6 +768,51 @@ async def test_login_fail_xsrf_expired(app):
     login_error = login.find(class_="login_error")
     assert login_error
     assert "Try again" in login_error.text
+
+
+_messages = {
+    "plain": "Custom message for: 'plain'!",
+    "plain_escaped": "Custom message <b>escaped!",
+}
+_html_messages = {
+    "html": "<b>Bold</b> message for html!",
+}
+
+
+class CustomRaiser(Authenticator):
+    async def authenticate(self, handler, data):
+        username = data["username"]
+        exception = web.HTTPError(419, _messages.get(username, "Missing message"))
+        if username in _html_messages:
+            exception.jupyterhub_html_message = _html_messages[username]
+        raise exception
+
+
+@pytest.mark.parametrize("username", ["plain", "html", "plain_escaped"])
+async def test_login_fail_custom_message(app, username):
+    with mock.patch.dict(
+        app.tornado_settings, {"authenticator": CustomRaiser(parent=app)}
+    ):
+        with pytest.raises(HTTPError) as exc_info:
+            await app.login_user(username)
+
+    r = exc_info.value.response
+    assert r.status_code == 419
+
+    assert urlparse(r.url).path.endswith("/hub/login")
+    login_page = BeautifulSoup(r.text, 'html.parser')
+    p = login_page.find("p", class_="login_error")
+    assert p is not None
+    match username:
+        case "plain" | "plain_escaped":
+            assert p.get_text().strip() == _messages[username]
+        case "html":
+            assert p.get_text().strip() == "Bold message for html!"
+            b = p.find("b")
+            assert b is not None
+            assert b.get_text().strip() == "Bold"
+        case _:
+            raise ValueError("unexpected username")
 
 
 @pytest.mark.parametrize(
