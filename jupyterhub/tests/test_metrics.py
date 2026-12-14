@@ -89,6 +89,23 @@ async def test_metrics_auth(
         assert 'read:metrics' in r.text
 
 
+@pytest.mark.parametrize(
+    "authenticate_prometheus, status_code",
+    [
+        (True, 403),
+        (False, 404),
+    ],
+)
+async def test_metrics_port_404(app, authenticate_prometheus, status_code):
+    with mock.patch.dict(
+        app.tornado_settings,
+        {"metrics_port": 123, "authenticate_prometheus": authenticate_prometheus},
+    ):
+        r = await get_page("metrics", app)
+
+    assert r.status_code == status_code
+
+
 async def test_active_users(app):
     db = app.db
     collector = metrics.PeriodicMetricsCollector(db=db)
