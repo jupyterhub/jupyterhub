@@ -103,6 +103,9 @@ class UserInfoAPIHandler(APIHandler):
         model = {
             "sub": user.sub,
             "kind": user.kind,
+            # we use 'username' instead of our own 'name' here because
+            # OIDC defines 'name' as what we'd call "display_name"
+            # check https://www.iana.org/assignments/jwt before adding any more keys here
             "username": user.name,
             "scopes": sorted(self.expanded_scopes),
         }
