@@ -42,6 +42,7 @@ from traitlets.config import LoggingConfigurable
 from . import orm
 from .objects import Server
 from .roles import roles_to_scopes
+from .scopes import Scope
 from .traitlets import ByteSpecification, Callable, Command
 from .utils import (
     AnyTimeoutError,
@@ -507,8 +508,9 @@ class Spawner(LoggingConfigurable):
                     raise ValueError(f"No such role(s): {', '.join(missing_roles)}")
                 scopes.extend(roles_to_scopes(roles))
 
-        # always add access scope
+        # always add access scope, openid
         scopes.append(f"access:servers!server={self.user.name}/{self.name}")
+        scopes.append(Scope.openid)
         return sorted(set(scopes))
 
     server_token_scopes = Union(
@@ -1380,6 +1382,7 @@ class Spawner(LoggingConfigurable):
         # the public URLs of this server and the Hub
         env["JUPYTERHUB_PUBLIC_URL"] = self.public_url
         env["JUPYTERHUB_PUBLIC_HUB_URL"] = self.public_hub_url
+        env["JUPYTERHUB_PUBLIC_BASE_URL"] = self.public_hub_url[:-4]
 
         # Put in limit and guarantee info if they exist.
         # Note that this is for use by the humans / notebook extensions in the
