@@ -637,4 +637,4 @@ async def test_metrics_standalone():
         assert r.status_code == 404
     finally:
         # make sure we cleanup
-        await hub.stop()
+        hub.stop()
