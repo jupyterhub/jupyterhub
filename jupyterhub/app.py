@@ -1236,19 +1236,28 @@ class JupyterHub(Application):
     ).tag(config=True)
 
     authenticate_prometheus = Bool(
-        True, help="Authentication for prometheus metrics"
+        True, help="Protect /api/metrics endpoint with `read:metrics` scope"
     ).tag(config=True)
 
     metrics_host = Unicode(
         "",
         allow_none=True,
-        help="Serve metrics on this host, ignores if metrics_port is not set",
+        help="""
+        Serve metrics on this host, ignored if metrics_port is not set.
+
+        .. versionadded:: 6.3
+        """,
     ).tag(config=True)
 
     metrics_port = Integer(
         None,
         allow_none=True,
-        help="Serve metrics on this port (authentication not supported)",
+        help="""
+        Serve metrics on this port (authentication not supported).
+        If set, metrics are not served at the default URL.
+        
+        .. versionadded:: 6.3
+        """,
     ).tag(config=True)
 
     @observe('api_tokens')
