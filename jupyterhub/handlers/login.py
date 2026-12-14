@@ -151,7 +151,7 @@ class LoginHandler(BaseHandler):
             **kwargs,
         )
 
-    async def get(self):
+    async def get(self) -> None:
         user = self.current_user
         if user:
             # set new login cookie
@@ -172,6 +172,10 @@ class LoginHandler(BaseHandler):
                     else:
                         self.redirect(self.get_next_url(user))
                 else:
+                    # Background fetches cannot complete an interactive login.
+                    fetch_mode = self.request.headers.get('Sec-Fetch-Mode')
+                    if fetch_mode in {'cors', 'same-origin', 'no-cors'}:
+                        raise web.HTTPError(403)
                     if self.get_argument('next', default=False):
                         auto_login_url = url_concat(
                             auto_login_url, {'next': self.get_next_url()}

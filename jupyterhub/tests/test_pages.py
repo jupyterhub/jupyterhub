@@ -17,7 +17,7 @@ from ..auth import Authenticator
 from ..handlers import BaseHandler
 from ..utils import url_path_join
 from ..utils import url_path_join as ujoin
-from .mocking import FalsyCallableFormSpawner, FormSpawner
+from .mocking import FalsyCallableFormSpawner, FormSpawner, MockHub
 from .test_api import next_event
 from .utils import (
     AsyncSession,
@@ -950,7 +950,10 @@ async def test_next_url_params_sequence(app, user):
     assert location == ujoin(app.base_url, "/hub/spawn?xyz=5")
 
 
-async def test_auto_login(app, request):
+@pytest.mark.parametrize(
+    'fetch_mode', [None, 'navigate', 'cors', 'same-origin', 'no-cors']
+)
+async def test_auto_login(app: MockHub, fetch_mode: str | None) -> None:
     class DummyLoginHandler(BaseHandler):
         def get(self):
             self.write('ok!')
@@ -968,8 +971,16 @@ async def test_auto_login(app, request):
     authenticator = Authenticator(auto_login=True)
     authenticator.login_url = lambda base_url: ujoin(base_url, 'dummy')
 
+    headers = {} if fetch_mode is None else {'Sec-Fetch-Mode': fetch_mode}
     with mock.patch.dict(app.tornado_settings, {'authenticator': authenticator}):
-        r = await async_requests.get(base_url)
+        r = await async_requests.get(base_url, headers=headers)
+    if fetch_mode in {'cors', 'same-origin', 'no-cors'}:
+        assert r.status_code == 403
+        assert r.url == url_concat(
+            public_url(app, path="hub/login"), {"next": app.hub.base_url}
+        )
+        assert 'Location' not in r.headers
+        return
     assert r.url == url_concat(
         public_url(app, path="hub/dummy"), {"next": app.hub.base_url}
     )
