@@ -18,7 +18,7 @@ from ..auth import Authenticator
 from ..handlers import BaseHandler
 from ..utils import url_path_join
 from ..utils import url_path_join as ujoin
-from .mocking import FalsyCallableFormSpawner, FormSpawner
+from .mocking import FalsyCallableFormSpawner, FormSpawner, MockHub
 from .test_api import next_event
 from .utils import (
     AsyncSession,
@@ -1348,6 +1348,37 @@ async def test_server_not_running_api_request(app):
     message = r.json()['message']
     assert ujoin(app.base_url, "hub/spawn/bees") in message
     assert " /user/bees" in message
+
+
+@pytest.mark.parametrize(
+    ('fetch_mode', 'expected_status'),
+    [
+        (None, 302),
+        ('navigate', 302),
+        ('cors', 403),
+        ('same-origin', 403),
+        ('no-cors', 403),
+    ],
+)
+async def test_unauthenticated_stopped_server_request(
+    app: MockHub, fetch_mode: str | None, expected_status: int
+) -> None:
+    path = 'user/bees/api/status'
+    headers = {} if fetch_mode is None else {'Sec-Fetch-Mode': fetch_mode}
+    r = await async_requests.get(
+        public_url(app, path=path), headers=headers, allow_redirects=False
+    )
+    assert r.status_code == 302
+    assert urlparse(r.headers['Location']).path == ujoin(app.hub.base_url, path)
+
+    r = await async_requests.get(
+        public_url(app, path=ujoin('hub', path)), headers=headers, allow_redirects=False
+    )
+    assert r.status_code == expected_status
+    if expected_status == 403:
+        assert 'Location' not in r.headers
+    else:
+        assert urlparse(r.headers['Location']).path == app.tornado_settings['login_url']
 
 
 async def test_server_not_running_api_request_legacy_status(app):

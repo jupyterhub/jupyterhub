@@ -89,6 +89,16 @@ class BaseHandler(RequestHandler):
     _accept_cookie_auth = True
     _accept_token_auth = False
 
+    def get_login_url(self) -> str:
+        # Background fetches cannot complete an interactive login.
+        if self.request.headers.get('Sec-Fetch-Mode') in {
+            'cors',
+            'same-origin',
+            'no-cors',
+        }:
+            raise web.HTTPError(403)
+        return super().get_login_url()
+
     async def prepare(self):
         """Identify the user during the prepare stage of each request
 
