@@ -20,6 +20,60 @@ Contributors to major version bumps in JupyterHub include:
 
 ## [Unreleased]
 
+## 6.3
+
+### 6.3.0 - 2026-12-15
+
+6.3 adds some significant new features:
+
+- JupyterHub is now an [OIDC provider](oidc), meaning any tool that can be integrated with OIDC for auth can use JupyterHub for access control.
+  This includes preliminary support for JWT-based access tokens.
+  To use JupyterHub as an OIDC provider, make sure to set [](JupyterHub.public_url).
+  The JupyterHub `issuer` will be `$PUBLIC_URL/hub`, and the discovery URL `$PUBLIC_URL/hub/.well-known/openid-configuration`.
+- Metrics can now be [served on a separate port](metrics-access) by setting [](JupyterHub.metrics_port).
+- More refined [utilities for working with the database](howto-database),
+  including new `dbutil script` entrypoint and `dbutil shell` support without requiring IPython to be present in the Hub environment.
+
+([full changelog](https://github.com/jupyterhub/jupyterhub/compare/6.2.0...6.3.0))
+
+#### New features added
+
+- feat: optionally serve `/metrics` endpoint from a dedicated port [#5632](https://github.com/jupyterhub/jupyterhub/pull/5632) ([@jnywong](https://github.com/jnywong), [@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+- add `dbutil script` entrypoint and more docs for dbutil [#5612](https://github.com/jupyterhub/jupyterhub/pull/5612) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- Make JupyterHub an OIDC provider [#5577](https://github.com/jupyterhub/jupyterhub/pull/5577) ([@minrk](https://github.com/minrk), [@jnywong](https://github.com/jnywong), [@manics](https://github.com/manics))
+
+#### Enhancements made
+
+- use fchmod to make secret files private before writing [#5611](https://github.com/jupyterhub/jupyterhub/pull/5611) ([@minrk](https://github.com/minrk))
+
+#### Bugs fixed
+
+- Prevent redirect to authenticator for background fetches when single-user server is gone [#5637](https://github.com/jupyterhub/jupyterhub/pull/5637) ([@Jorricks](https://github.com/Jorricks), [@minrk](https://github.com/minrk))
+- various small jsx fixes, including restoring button css [#5631](https://github.com/jupyterhub/jupyterhub/pull/5631) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- improve, document custom login error messages [#5626](https://github.com/jupyterhub/jupyterhub/pull/5626) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- ensure stop on spawn page stops the named server [#5609](https://github.com/jupyterhub/jupyterhub/pull/5609) ([@minrk](https://github.com/minrk))
+
+#### Maintenance and upkeep improvements
+
+- os.getlogin doesn't work on CI [#5630](https://github.com/jupyterhub/jupyterhub/pull/5630) ([@minrk](https://github.com/minrk))
+- docs: Remove broken link [#5616](https://github.com/jupyterhub/jupyterhub/pull/5616) ([@minrk](https://github.com/minrk))
+
+#### Documentation improvements
+
+- import org-wide contributing.md template [#5634](https://github.com/jupyterhub/jupyterhub/pull/5634) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics)
+- Document that admin:services is equivalent to superuser [#5628](https://github.com/jupyterhub/jupyterhub/pull/5628) ([@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+- link to nginx.org docs instead of .com for ssl termination [#5624](https://github.com/jupyterhub/jupyterhub/pull/5624) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- Update security contact email to security@jupyter.org [#5603](https://github.com/jupyterhub/jupyterhub/pull/5603) ([@jasongrout](https://github.com/jasongrout), [@minrk](https://github.com/minrk))
+
+#### Contributors to this release
+
+The following people contributed discussions, new ideas, code and documentation contributions, and review.
+See [our definition of contributors](https://github-activity.readthedocs.io/en/latest/use/#how-does-this-tool-define-contributions-in-the-reports).
+
+([GitHub contributors page for this release](https://github.com/jupyterhub/jupyterhub/graphs/contributors?from=2026-11-05&to=2026-12-15&type=c))
+
+@Frank-Steiner ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3AFrank-Steiner+updated%3A2026-11-05..2026-12-15&type=Issues)) | @jasongrout ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ajasongrout+updated%3A2026-11-05..2026-12-15&type=Issues)) | @jnywong ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ajnywong+updated%3A2026-11-05..2026-12-15&type=Issues)) | @Jorricks ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3AJorricks+updated%3A2026-11-05..2026-12-15&type=Issues)) | @manics ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Amanics+updated%3A2026-11-05..2026-12-15&type=Issues)) | @minrk ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aminrk+updated%3A2026-11-05..2026-12-15&type=Issues)) | @yuvipanda ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ayuvipanda+updated%3A2026-11-05..2026-12-15&type=Issues))
+
 ## 6.2
 
 ### 6.2.0 - 2026-11-05
