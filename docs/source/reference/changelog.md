@@ -34,6 +34,14 @@ Contributors to major version bumps in JupyterHub include:
 - More refined [utilities for working with the database](howto-database),
   including new `dbutil script` entrypoint and `dbutil shell` support without requiring IPython to be present in the Hub environment.
 
+6.3 also fixes two minor vulnerabilities which are very unlikely to affect most deployments:
+
+- [GHSA-mq74-fpwh-j5p7] - only affects deployments with LocalProcessSpawner and internal SSL enabled
+- [GHSA-g6x3-5hq5-f76h] - not fully revoking access from users added to `blocked_users` when they have been explicitly granted access via user-initiated sharing (not enabled by default)
+
+[GHSA-mq74-fpwh-j5p7]: https://github.com/jupyterhub/jupyterhub/security/advisories/GHSA-mq74-fpwh-j5p7
+[GHSA-g6x3-5hq5-f76h]: https://github.com/jupyterhub/jupyterhub/security/advisories/GHSA-g6x3-5hq5-f76h
+
 ([full changelog](https://github.com/jupyterhub/jupyterhub/compare/6.2.0...6.3.0))
 
 #### New features added
