@@ -950,10 +950,7 @@ async def test_next_url_params_sequence(app, user):
     assert location == ujoin(app.base_url, "/hub/spawn?xyz=5")
 
 
-@pytest.mark.parametrize(
-    'fetch_mode', [None, 'navigate', 'cors', 'same-origin', 'no-cors']
-)
-async def test_auto_login(app: MockHub, fetch_mode: str | None) -> None:
+async def test_auto_login(app, request):
     class DummyLoginHandler(BaseHandler):
         def get(self):
             self.write('ok!')
@@ -971,16 +968,8 @@ async def test_auto_login(app: MockHub, fetch_mode: str | None) -> None:
     authenticator = Authenticator(auto_login=True)
     authenticator.login_url = lambda base_url: ujoin(base_url, 'dummy')
 
-    headers = {} if fetch_mode is None else {'Sec-Fetch-Mode': fetch_mode}
     with mock.patch.dict(app.tornado_settings, {'authenticator': authenticator}):
-        r = await async_requests.get(base_url, headers=headers)
-    if fetch_mode in {'cors', 'same-origin', 'no-cors'}:
-        assert r.status_code == 403
-        assert r.url == url_concat(
-            public_url(app, path="hub/login"), {"next": app.hub.base_url}
-        )
-        assert 'Location' not in r.headers
-        return
+        r = await async_requests.get(base_url)
     assert r.url == url_concat(
         public_url(app, path="hub/dummy"), {"next": app.hub.base_url}
     )
@@ -1313,6 +1302,37 @@ async def test_server_not_running_api_request(app):
     message = r.json()['message']
     assert ujoin(app.base_url, "hub/spawn/bees") in message
     assert " /user/bees" in message
+
+
+@pytest.mark.parametrize(
+    ('fetch_mode', 'expected_status'),
+    [
+        (None, 302),
+        ('navigate', 302),
+        ('cors', 403),
+        ('same-origin', 403),
+        ('no-cors', 403),
+    ],
+)
+async def test_unauthenticated_stopped_server_request(
+    app: MockHub, fetch_mode: str | None, expected_status: int
+) -> None:
+    path = 'user/bees/api/status'
+    headers = {} if fetch_mode is None else {'Sec-Fetch-Mode': fetch_mode}
+    r = await async_requests.get(
+        public_url(app, path=path), headers=headers, allow_redirects=False
+    )
+    assert r.status_code == 302
+    assert urlparse(r.headers['Location']).path == ujoin(app.hub.base_url, path)
+
+    r = await async_requests.get(
+        public_url(app, path=ujoin('hub', path)), headers=headers, allow_redirects=False
+    )
+    assert r.status_code == expected_status
+    if expected_status == 403:
+        assert 'Location' not in r.headers
+    else:
+        assert urlparse(r.headers['Location']).path == app.tornado_settings['login_url']
 
 
 async def test_server_not_running_api_request_legacy_status(app):
