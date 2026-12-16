@@ -94,7 +94,6 @@ This may work better in a Kubernetes-style deployment,
 where metrics endpoints are often more conveniently protected at the network level than by issuing credentials.
 When `metrics_port` is set, metrics are not served on the default JupyterHub endpoint.
 
-```{versionadded} 6.3
 - [](JupyterHub.metrics_port)
 - [](JupyterHub.metrics_host)
 ```

@@ -1246,7 +1246,7 @@ class JupyterHub(Application):
         help="""
         Serve metrics on this host, ignored if metrics_port is not set.
 
-        .. versionadded:: 6.3
+        .. versionadded:: 5.6 or 6.3
         """,
     ).tag(config=True)
 
@@ -1257,7 +1257,7 @@ class JupyterHub(Application):
         Serve metrics on this port (/metrics, authentication not supported).
         If set, metrics are not served at the default URL.
         
-        .. versionadded:: 6.3
+        .. versionadded:: 5.6 or 6.3
         """,
     ).tag(config=True)
 
