@@ -608,7 +608,7 @@ async def test_revoke_blocked_users(username, groupname, new_hub):
     # (sanity check) didn't lose other user
     kept_user = app2.users[kept_username]
     assert 'user' in [r.name for r in kept_user.roles]
-    await app2.stop()
+    app2.stop()
 
 
 async def test_metrics_standalone():
