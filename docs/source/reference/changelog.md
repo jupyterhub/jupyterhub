@@ -20,13 +20,13 @@ Contributors to major version bumps in JupyterHub include:
 
 ## [Unreleased]
 
-## 5.5
+## 5.6
 
-### 5.5.6 - 2026-12-16
+### 5.6.0 - 2026-12-16
 
-5.5.6 backports standalone metrics from 6.3.
+5.6.0 backports standalone metrics from 6.3.0
 
-([full changelog](https://github.com/jupyterhub/jupyterhub/compare/5.5.5...5.5.6))
+([full changelog](https://github.com/jupyterhub/jupyterhub/compare/5.5.5...5.6.0))
 
 #### New features added
 
@@ -40,6 +40,8 @@ See [our definition of contributors](https://github-activity.readthedocs.io/en/l
 ([GitHub contributors page for this release](https://github.com/jupyterhub/jupyterhub/graphs/contributors?from=2026-12-14&to=2026-12-14&type=c))
 
 @jnywong ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ajnywong+updated%3A2026-12-14..2026-12-14&type=Issues)) | @manics ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Amanics+updated%3A2026-12-14..2026-12-14&type=Issues)) | @minrk ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aminrk+updated%3A2026-12-14..2026-12-14&type=Issues))
+
+## 5.5
 
 ### 5.5.5 - 2026-11-05
 
