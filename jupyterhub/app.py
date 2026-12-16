@@ -68,6 +68,7 @@ from .auth import Authenticator, PAMAuthenticator
 from .crypto import CryptKeeper
 
 # For faking stats
+from .emptyclass import EmptyClass
 from .handlers.metrics import StandaloneMetricsHandler
 from .handlers.static import CacheControlStaticFilesHandler, LogoHandler
 from .log import CoroutineLogFormatter, log_request
