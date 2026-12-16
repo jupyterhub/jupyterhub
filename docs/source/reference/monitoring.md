@@ -91,7 +91,7 @@ c.JupyterHub.load_roles = [
 
 You can also open up the endpoint to _public_ access by setting [](JupyterHub.authenticate_prometheus) to False.
 
-As of JupyterHub 6.3, you can also serve metrics on a separate port.
+As of JupyterHub 6.3, and also backported to 5.6, you can also serve metrics on a separate port.
 This may work better in a Kubernetes-style deployment,
 where metrics endpoints are often more conveniently protected at the network level than by issuing credentials.
 When `metrics_port` is set, metrics are not served on the default JupyterHub endpoint.
