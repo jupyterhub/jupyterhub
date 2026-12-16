@@ -41,7 +41,6 @@ See [our definition of contributors](https://github-activity.readthedocs.io/en/l
 
 @jnywong ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ajnywong+updated%3A2026-12-14..2026-12-14&type=Issues)) | @manics ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Amanics+updated%3A2026-12-14..2026-12-14&type=Issues)) | @minrk ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aminrk+updated%3A2026-12-14..2026-12-14&type=Issues))
 
-
 ### 5.5.5 - 2026-11-05
 
 5.5.5 fixes a couple more regressions in 5.5.3.
