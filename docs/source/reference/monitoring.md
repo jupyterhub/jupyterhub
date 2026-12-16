@@ -96,7 +96,8 @@ When `metrics_port` is set, metrics are not served on the default JupyterHub end
 
 - [](JupyterHub.metrics_port)
 - [](JupyterHub.metrics_host)
-```
+
+````
 
 ## Configuring metrics
 
@@ -104,4 +105,4 @@ When `metrics_port` is set, metrics are not served on the default JupyterHub end
 .. currentmodule:: jupyterhub.metrics
 
 .. autoconfigurable:: PeriodicMetricsCollector
-```
+````
