@@ -69,6 +69,7 @@ from .crypto import CryptKeeper
 
 # For faking stats
 from .emptyclass import EmptyClass
+from .handlers.metrics import StandaloneMetricsHandler
 from .handlers.static import CacheControlStaticFilesHandler, LogoHandler
 from .log import CoroutineLogFormatter, log_request
 from .metrics import (
@@ -1236,7 +1237,28 @@ class JupyterHub(Application):
     ).tag(config=True)
 
     authenticate_prometheus = Bool(
-        True, help="Authentication for prometheus metrics"
+        True, help="Protect /api/metrics endpoint with `read:metrics` scope"
+    ).tag(config=True)
+
+    metrics_host = Unicode(
+        "",
+        allow_none=True,
+        help="""
+        Serve metrics on this host, ignored if metrics_port is not set.
+
+        .. versionadded:: 5.6 or 6.3
+        """,
+    ).tag(config=True)
+
+    metrics_port = Integer(
+        None,
+        allow_none=True,
+        help="""
+        Serve metrics on this port (/metrics, authentication not supported).
+        If set, metrics are not served at the default URL.
+        
+        .. versionadded:: 5.6 or 6.3
+        """,
     ).tag(config=True)
 
     @observe('api_tokens')
@@ -1586,6 +1608,7 @@ class JupyterHub(Application):
 
     _log_formatter_cls = CoroutineLogFormatter
     http_server = None
+    metrics_http_server = None
     proxy_process = None
     io_loop = None
 
@@ -3298,6 +3321,7 @@ class JupyterHub(Application):
             spawn_throttle_retry_range=self.spawn_throttle_retry_range,
             active_server_limit=self.active_server_limit,
             authenticate_prometheus=self.authenticate_prometheus,
+            metrics_port=self.metrics_port,
             internal_ssl=self.internal_ssl,
             internal_certs_location=self.internal_certs_location,
             internal_authorities=self.internal_ssl_authorities,
@@ -3323,6 +3347,14 @@ class JupyterHub(Application):
         """Instantiate the tornado Application object"""
         self.tornado_application = web.Application(
             self.handlers, **self.tornado_settings
+        )
+
+    def init_metrics_application(self):
+        """
+        Instantiate standalone metrics application object to serve on a dedicated port
+        """
+        self.metrics_application = web.Application(
+            [(r'/metrics', StandaloneMetricsHandler)]
         )
 
     def init_pycurl(self):
@@ -3427,6 +3459,8 @@ class JupyterHub(Application):
         self.init_tornado_settings()
         self.init_handlers()
         self.init_tornado_application()
+        if self.metrics_port:
+            self.init_metrics_application()
 
         # init_spawners can take a while
         init_spawners_timeout = self.init_spawners_timeout
@@ -3771,6 +3805,30 @@ class JupyterHub(Application):
             self.log.error("Failed to bind hub to %s", self.hub.bind_url)
             raise
 
+        # Start metrics server if configured to run on a different port
+        if self.metrics_port:
+            try:
+                self.metrics_http_server = tornado.httpserver.HTTPServer(
+                    self.metrics_application,
+                )
+                self.metrics_http_server.listen(
+                    self.metrics_port, address=self.metrics_host
+                )
+                self.log.info(
+                    "Hub metrics served on http://%s:%d/metrics",
+                    self.metrics_host,
+                    self.metrics_port,
+                )
+            except Exception as e:
+                self.log.error(
+                    f"Failed to serve standalone hub metrics on %s:%d -- {e}",
+                    self.metrics_host,
+                    self.metrics_port,
+                )
+                raise
+        else:
+            self.log.debug("No standalone metrics server.")
+
         # start the service(s)
         for service_name, service in self._service_map.items():
             service_ready = await self.start_service(service_name, service, ssl_context)
@@ -3917,6 +3975,8 @@ class JupyterHub(Application):
             return
         if self.http_server:
             self.http_server.stop()
+        if self.metrics_http_server:
+            self.metrics_http_server.stop()
         if self.metrics_collector:
             self.metrics_collector.stop()
         self.io_loop.add_callback(self.shutdown_cancel_tasks)
