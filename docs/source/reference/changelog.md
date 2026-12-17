@@ -20,6 +20,27 @@ Contributors to major version bumps in JupyterHub include:
 
 ## [Unreleased]
 
+## 5.6
+
+### 5.6.0 - 2026-12-16
+
+5.6.0 backports standalone metrics from 6.3.0
+
+([full changelog](https://github.com/jupyterhub/jupyterhub/compare/5.5.5...5.6.0))
+
+#### New features added
+
+- feat: optionally serve `/metrics` endpoint from a dedicated port [#5632](https://github.com/jupyterhub/jupyterhub/pull/5632) ([@jnywong](https://github.com/jnywong), [@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+
+#### Contributors to this release
+
+The following people contributed discussions, new ideas, code and documentation contributions, and review.
+See [our definition of contributors](https://github-activity.readthedocs.io/en/latest/use/#how-does-this-tool-define-contributions-in-the-reports).
+
+([GitHub contributors page for this release](https://github.com/jupyterhub/jupyterhub/graphs/contributors?from=2026-12-14&to=2026-12-14&type=c))
+
+@jnywong ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ajnywong+updated%3A2026-12-14..2026-12-14&type=Issues)) | @manics ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Amanics+updated%3A2026-12-14..2026-12-14&type=Issues)) | @minrk ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aminrk+updated%3A2026-12-14..2026-12-14&type=Issues))
+
 ## 5.5
 
 ### 5.5.5 - 2026-11-05
