@@ -19,7 +19,6 @@ import functools
 import inspect
 import re
 import warnings
-from enum import Enum
 from functools import lru_cache
 from itertools import chain
 from textwrap import indent
@@ -38,6 +37,9 @@ from ._memoize import DoNotCache, FrozenDict, lru_cache_key
    """
 scope_definitions = {
     '(no_scope)': {'description': 'Identify the owner of the requesting entity.'},
+    'openid': {
+        'description': 'Identify the owner of the requesting entity. Added in JupyterHub 6.3, equivalent to prior default of specifying no scope.',
+    },
     'self': {
         'description': 'Your own resources',
         'doc_description': 'The user’s own resources _(metascope for users, resolves to (no_scope) for services)_',
@@ -101,7 +103,9 @@ scope_definitions = {
         'description': 'Read users’ names and their server models (excluding the server state).',
         'subscopes': ['read:users:name'],
     },
-    'start:servers': {'description': "Start users' servers. (added in JupyterHub 6)"},
+    'start:servers': {
+        'description': "Start and edit users' servers. (added in JupyterHub 6)"
+    },
     'delete:servers': {'description': "Stop and delete users' servers."},
     'tokens': {
         'description': 'Read, write, create and delete user tokens.',
@@ -129,7 +133,7 @@ scope_definitions = {
         'description': "Delete groups.",
     },
     'admin:services': {
-        'description': 'Create, read, update, delete services, not including services defined from config files.',
+        'description': 'Create, read, update, delete services, not including services defined from config files. This allows creation of services that have more privileged scopes than the caller, and should be considered equivalent to superuser.',
         'subscopes': ['list:services', 'read:services', 'read:roles:services'],
     },
     'list:services': {
@@ -188,8 +192,13 @@ scope_definitions = {
 }
 
 
-class Scope(Enum):
+class Scope:
     ALL = True
+    # always have these
+    ALWAYS_SCOPES = {"inherit", "openid"}
+
+    inherit = "inherit"
+    openid = "openid"
 
 
 def _intersection_cache_key(scopes_a, scopes_b, db=None):
@@ -387,7 +396,7 @@ def get_scopes_for(orm_object):
                 owner_scopes |= frozenset(share.scopes)
 
         token_scopes = set(orm_object.scopes)
-        if 'inherit' in token_scopes:
+        if Scope.inherit in token_scopes:
             # token_scopes includes 'inherit',
             # so we know the intersection is exactly the owner's scopes
             # only thing we miss by short-circuiting here: warning about excluded extra scopes
@@ -408,7 +417,6 @@ def get_scopes_for(orm_object):
 
         # reduce to collapse multiple filters on the same scope
         # to avoid spurious logs about discarded scopes
-        token_scopes.update(identify_scopes(owner))
         token_scopes = reduce_scopes(token_scopes)
 
         intersection = _intersect_expanded_scopes(
@@ -857,10 +865,10 @@ def _check_token_scopes(scopes, owner, oauth_client):
         ValueError: if requested scopes exceed owner's assigned scopes
     """
     scopes = set(scopes)
-    if scopes.issubset({"inherit"}):
-        # nothing to check for simple 'inherit' scopes
+    if scopes.issubset(Scope.ALWAYS_SCOPES):
+        # nothing to check for scopes that are always held
         return
-    scopes.discard("inherit")
+    scopes -= Scope.ALWAYS_SCOPES
     # common short circuit
     token_scopes = expand_scopes(scopes, owner=owner, oauth_client=oauth_client)
 
@@ -948,7 +956,7 @@ def reduce_scopes(expanded_scopes):
     return unparse_scopes(parse_scopes(expanded_scopes))
 
 
-def needs_scope(*scopes):
+def needs_scope(*scopes, post_filter=False):
     """Decorator to restrict access to users or services with the required scope"""
 
     for scope in scopes:
@@ -1011,7 +1019,7 @@ def needs_scope(*scopes):
                 has_access = has_scope(
                     scope,
                     self.parsed_scopes,
-                    post_filter=filter_ is None,
+                    post_filter=post_filter,
                     db=self.db,
                 )
                 if has_access:

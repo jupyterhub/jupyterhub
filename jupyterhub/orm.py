@@ -46,7 +46,15 @@ from sqlalchemy.pool import StaticPool
 from sqlalchemy.types import LargeBinary, Text, TypeDecorator
 from tornado.log import app_log
 
-from .utils import compare_token, fmt_ip_url, hash_token, new_token, random_port, utcnow
+from .utils import (
+    _TOKEN_MAX_LEN,
+    compare_token,
+    fmt_ip_url,
+    hash_token,
+    new_token,
+    random_port,
+    utcnow,
+)
 
 # top-level variable for easier mocking in tests
 utcnow = partial(utcnow, with_tz=False)
@@ -69,6 +77,15 @@ class JSONDict(TypeDecorator):
         Currently only bytes are supported
 
         """
+        if isinstance(obj, dict) and any(
+            str(key).startswith("__jupyterhub_") for key in obj
+        ):
+            app_log.warning(
+                "Reserved keys in user_options: %r; will persist None.",
+                obj.keys(),
+            )
+            return None
+
         if not isinstance(obj, bytes):
             app_log.warning(
                 "Non-jsonable data in user_options: %r; will persist None.", type(obj)
@@ -80,7 +97,12 @@ class JSONDict(TypeDecorator):
     def _object_hook(self, dct):
         """decode non-json objects packed by _json_default"""
         if dct.get("__jupyterhub_bytes__", False):
-            return decodebytes(dct['data'].encode('ascii'))
+            # don't allow failure to prevent deserialization
+            try:
+                return decodebytes(dct['data'].encode('ascii'))
+            except Exception:
+                app_log.exception("Error decoding json bytes, returning None")
+                return None
         return dct
 
     def process_bind_param(self, value, dialect):
@@ -288,6 +310,11 @@ class User(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     name = Column(Unicode(255), unique=True)
 
+    @property
+    def sub(self):
+        """OIDC sub for users is just the name"""
+        return self.name
+
     roles = relationship(
         'Role',
         secondary='user_role_map',
@@ -413,6 +440,7 @@ class Spawner(Base):
 
     state = Column(JSONDict)
     name = Column(Unicode(255))
+    display_name = Column(Unicode(255))
 
     started = Column(DateTime)
     last_activity = Column(DateTime, nullable=True)
@@ -528,6 +556,11 @@ class Service(Base):
     # used in some model fields to differentiate 'whoami'
     kind = "service"
 
+    @property
+    def sub(self):
+        """OIDC sub for services is service/$name"""
+        return f"service/{self.name}"
+
     def new_api_token(self, token=None, **kwargs):
         """Create a new API token
         If `token` is given, load that token.
@@ -598,6 +631,7 @@ class Hashed(Expiring):
     rounds = 16384
     salt_bytes = 8
     min_length = 8
+    max_len = _TOKEN_MAX_LEN
 
     # values to use for internally generated tokens,
     # which have good entropy as UUIDs
@@ -612,6 +646,10 @@ class Hashed(Expiring):
     @token.setter
     def token(self, token):
         """Store the hashed value and prefix for a token"""
+        if len(token) > self.max_len:
+            raise ValueError(
+                f"Cannot create tokens larger than {self.max_len} characters"
+            )
         self.prefix = token[: self.prefix_length]
         if self.generated:
             # Generated tokens are UUIDs, which have sufficient entropy on their own
@@ -719,20 +757,39 @@ class _Share:
         )
 
     # the permissions granted (!server filter will always be applied)
-    scopes = Column(JSONList)
+    _scopes = Column("scopes", JSONList)
+
+    @property
+    def scopes(self):
+        # ensure filter is always up-to-date on access
+        have_scopes = frozenset(self._scopes)
+        current_scopes = self._apply_filter(
+            have_scopes, self.owner.name, self.spawner.name, check=False
+        )
+        if current_scopes != have_scopes:
+            app_log.info(f"Reapplying scope filters for {self._log_name}")
+            self._scopes = sorted(current_scopes)
+        return self._scopes
+
+    @scopes.setter
+    def scopes(self, scopes):
+        self._scopes = scopes
+
     expires_at = Column(DateTime, nullable=True)
 
     @classmethod
-    def apply_filter(cls, scopes, spawner):
+    def apply_filter(cls, scopes, spawner, check=True):
         """Apply our filter, ensures all scopes have appropriate !server filter
 
         Any other filters will raise ValueError.
         """
-        return cls._apply_filter(frozenset(scopes), spawner.user.name, spawner.name)
+        return cls._apply_filter(
+            frozenset(scopes), spawner.user.name, spawner.name, check=check
+        )
 
     @staticmethod
     @lru_cache
-    def _apply_filter(scopes, owner_name, server_name):
+    def _apply_filter(scopes, owner_name, server_name, check=True):
         """
         implementation of Share.apply_filter
 
@@ -742,7 +799,7 @@ class _Share:
         server_filter = f"server={owner_name}/{server_name}"
         for scope in scopes:
             base_scope, _, filter = scope.partition("!")
-            if filter and filter != server_filter:
+            if check and filter and filter != server_filter:
                 raise ValueError(
                     f"!{filter} not allowed on sharing {scope}, only !{server_filter}"
                 )
@@ -950,6 +1007,10 @@ class ShareCode(_Share, Hashed, Base):
 
         return f"<{self.__class__.__name__}(id={self.id}, server={server_name}, scopes={self.scopes}, expires_at={self.expires_at})>"
 
+    @property
+    def _log_name(self):
+        return f"{self.owner.name}{self.spawner.name}"
+
     @classmethod
     def new(
         cls,
@@ -1146,6 +1207,9 @@ class APIToken(Hashed, Base):
         oauth_client=None,
     ):
         """Generate a new API token for a user or service"""
+        # need lazy import
+        from .scopes import Scope
+
         assert user or service
         assert not (user and service)
         db = inspect(user or service).session
@@ -1170,7 +1234,7 @@ class APIToken(Hashed, Base):
             # use the default 'token' role to specify default permissions for API tokens
             default_token_role = Role.find(db, 'token')
             if not default_token_role:
-                scopes = ["inherit"]
+                scopes = [Scope.inherit]
             else:
                 scopes = roles_to_scopes([default_token_role])
         elif roles is not None:
@@ -1221,7 +1285,7 @@ class APIToken(Hashed, Base):
         else:
             assert service.id is not None
             orm_token.service = service
-        if expires_in:
+        if expires_in is not None:
             if not isinstance(expires_in, numbers.Real):
                 raise TypeError(
                     f"expires_in must be a positive integer or null, not {expires_in!r}"
@@ -1276,6 +1340,9 @@ class OAuthCode(Expiring, Base):
     # PKCE added in 5.3
     code_challenge = Column(Unicode(255), nullable=True)
     code_challenge_method = Column(Unicode(64), nullable=True)
+
+    # Nonce added in 6.3
+    nonce = Column(Unicode(64), nullable=True)
 
     @staticmethod
     def now():

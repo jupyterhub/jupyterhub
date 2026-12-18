@@ -13,14 +13,586 @@ where the version number is meant to indicate the amount of effort required to u
 
 Contributors to major version bumps in JupyterHub include:
 
-- Database schema changes that require migrations and are hard to roll back
+- Database changes that may be hard to reverse
 - Increasing the minimum required Python version
 - Large new features
 - Breaking changes likely to affect users
 
 ## [Unreleased]
 
+## 6.3
+
+### 6.3.0 - 2026-12-15
+
+6.3 adds some significant new features:
+
+- JupyterHub is now an [OIDC provider](oidc), meaning any tool that can be integrated with OIDC for auth can use JupyterHub for access control.
+  This includes preliminary support for JWT-based access tokens.
+  To use JupyterHub as an OIDC provider, make sure to set [](JupyterHub.public_url).
+  The JupyterHub `issuer` will be `$PUBLIC_URL/hub`, and the discovery URL `$PUBLIC_URL/hub/.well-known/openid-configuration`.
+- Metrics can now be [served on a separate port](metrics-access) by setting [](JupyterHub.metrics_port).
+- More refined [utilities for working with the database](howto-database),
+  including new `dbutil script` entrypoint and `dbutil shell` support without requiring IPython to be present in the Hub environment.
+
+6.3 also fixes two minor vulnerabilities which are very unlikely to affect most deployments:
+
+- [GHSA-mq74-fpwh-j5p7] - only affects deployments with LocalProcessSpawner and internal SSL enabled
+- [GHSA-g6x3-5hq5-f76h] - not fully revoking access from users added to `blocked_users` when they have been explicitly granted access via user-initiated sharing (not enabled by default)
+
+[GHSA-mq74-fpwh-j5p7]: https://github.com/jupyterhub/jupyterhub/security/advisories/GHSA-mq74-fpwh-j5p7
+[GHSA-g6x3-5hq5-f76h]: https://github.com/jupyterhub/jupyterhub/security/advisories/GHSA-g6x3-5hq5-f76h
+
+([full changelog](https://github.com/jupyterhub/jupyterhub/compare/6.2.0...6.3.0))
+
+#### New features added
+
+- feat: optionally serve `/metrics` endpoint from a dedicated port [#5632](https://github.com/jupyterhub/jupyterhub/pull/5632) ([@jnywong](https://github.com/jnywong), [@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+- add `dbutil script` entrypoint and more docs for dbutil [#5612](https://github.com/jupyterhub/jupyterhub/pull/5612) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- Make JupyterHub an OIDC provider [#5577](https://github.com/jupyterhub/jupyterhub/pull/5577) ([@minrk](https://github.com/minrk), [@jnywong](https://github.com/jnywong), [@manics](https://github.com/manics))
+
+#### Enhancements made
+
+- use fchmod to make secret files private before writing [#5611](https://github.com/jupyterhub/jupyterhub/pull/5611) ([@minrk](https://github.com/minrk))
+
+#### Bugs fixed
+
+- Prevent redirect to authenticator for background fetches when single-user server is gone [#5637](https://github.com/jupyterhub/jupyterhub/pull/5637) ([@Jorricks](https://github.com/Jorricks), [@minrk](https://github.com/minrk))
+- various small jsx fixes, including restoring button css [#5631](https://github.com/jupyterhub/jupyterhub/pull/5631) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- improve, document custom login error messages [#5626](https://github.com/jupyterhub/jupyterhub/pull/5626) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- ensure stop on spawn page stops the named server [#5609](https://github.com/jupyterhub/jupyterhub/pull/5609) ([@minrk](https://github.com/minrk))
+
+#### Maintenance and upkeep improvements
+
+- os.getlogin doesn't work on CI [#5630](https://github.com/jupyterhub/jupyterhub/pull/5630) ([@minrk](https://github.com/minrk))
+- docs: Remove broken link [#5616](https://github.com/jupyterhub/jupyterhub/pull/5616) ([@minrk](https://github.com/minrk))
+
+#### Documentation improvements
+
+- import org-wide contributing.md template [#5634](https://github.com/jupyterhub/jupyterhub/pull/5634) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics)
+- Document that admin:services is equivalent to superuser [#5628](https://github.com/jupyterhub/jupyterhub/pull/5628) ([@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+- link to nginx.org docs instead of .com for ssl termination [#5624](https://github.com/jupyterhub/jupyterhub/pull/5624) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- Update security contact email to security@jupyter.org [#5603](https://github.com/jupyterhub/jupyterhub/pull/5603) ([@jasongrout](https://github.com/jasongrout), [@minrk](https://github.com/minrk))
+
+#### Contributors to this release
+
+The following people contributed discussions, new ideas, code and documentation contributions, and review.
+See [our definition of contributors](https://github-activity.readthedocs.io/en/latest/use/#how-does-this-tool-define-contributions-in-the-reports).
+
+([GitHub contributors page for this release](https://github.com/jupyterhub/jupyterhub/graphs/contributors?from=2026-11-05&to=2026-12-15&type=c))
+
+@Frank-Steiner ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3AFrank-Steiner+updated%3A2026-11-05..2026-12-15&type=Issues)) | @jasongrout ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ajasongrout+updated%3A2026-11-05..2026-12-15&type=Issues)) | @jnywong ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ajnywong+updated%3A2026-11-05..2026-12-15&type=Issues)) | @Jorricks ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3AJorricks+updated%3A2026-11-05..2026-12-15&type=Issues)) | @manics ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Amanics+updated%3A2026-11-05..2026-12-15&type=Issues)) | @minrk ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aminrk+updated%3A2026-11-05..2026-12-15&type=Issues)) | @yuvipanda ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ayuvipanda+updated%3A2026-11-05..2026-12-15&type=Issues))
+
+## 6.2
+
+### 6.2.0 - 2026-11-05
+
+6.2.0 is a small release, fixing some regressions in 6.1.
+One change is that the JupyterHub database schema is now upgraded at startup _by default_,
+equivalent to `jupyterhub --upgrade-db`.
+You can opt out of this new default by explicitly setting the old default value
+
+```python
+c.JupyterHub.upgrade_db = False
+```
+
+in your jupyterhub_config.
+
+This has long been the default for deployments using the JupyterHub helm chart,
+so it is not a change in practice for many users.
+
+There is no database schema change in this release.
+
+([full changelog](https://github.com/jupyterhub/jupyterhub/compare/6.1.1...6.2.0))
+
+#### New features added
+
+- upgrade db by default, add `jupyterhub downgrade-db` [#5575](https://github.com/jupyterhub/jupyterhub/pull/5575) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+
+#### Bugs fixed
+
+- Print exception message thrown in LocalProcessSpawner preexec_fn [#5584](https://github.com/jupyterhub/jupyterhub/pull/5584) ([@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+- patch /api/users: fix regression when name is specified with no change [#5579](https://github.com/jupyterhub/jupyterhub/pull/5579) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+
+#### Maintenance and upkeep improvements
+
+- Truncate username in auth rejection log messages [#5565](https://github.com/jupyterhub/jupyterhub/pull/5565) ([@LeoWSY-hashblue](https://github.com/LeoWSY-hashblue), [@minrk](https://github.com/minrk))
+
+#### Contributors to this release
+
+The following people contributed discussions, new ideas, code and documentation contributions, and review.
+See [our definition of contributors](https://github-activity.readthedocs.io/en/latest/use/#how-does-this-tool-define-contributions-in-the-reports).
+
+([GitHub contributors page for this release](https://github.com/jupyterhub/jupyterhub/graphs/contributors?from=2026-10-20&to=2026-11-05&type=c))
+
+@LeoWSY-hashblue ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3ALeoWSY-hashblue+updated%3A2026-10-20..2026-11-05&type=Issues)) | @manics ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Amanics+updated%3A2026-10-20..2026-11-05&type=Issues)) | @meeseeksmachine ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ameeseeksmachine+updated%3A2026-10-20..2026-11-05&type=Issues)) | @minrk ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aminrk+updated%3A2026-10-20..2026-11-05&type=Issues))
+
+## 6.1
+
+### 6.1.1 - 2026-10-20
+
+6.1.1 fixes a regression in 6.1.0 where 64-character tokens were rejected as invalid,
+when it should have rejected 65+ character tokens.
+This fix has also been backported to 5.5.4
+
+([full changelog](https://github.com/jupyterhub/jupyterhub/compare/6.1.0...6.1.1))
+
+#### Bugs fixed
+
+- Reject tokens larger than the max_length [#5567](https://github.com/jupyterhub/jupyterhub/pull/5567) ([@enolfc](https://github.com/enolfc), [@minrk](https://github.com/minrk))
+
+#### Contributors to this release
+
+The following people contributed discussions, new ideas, code and documentation contributions, and review.
+See [our definition of contributors](https://github-activity.readthedocs.io/en/latest/use/#how-does-this-tool-define-contributions-in-the-reports).
+
+([GitHub contributors page for this release](https://github.com/jupyterhub/jupyterhub/graphs/contributors?from=2026-10-14&to=2026-10-20&type=c))
+
+@enolfc ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aenolfc+updated%3A2026-10-14..2026-10-20&type=Issues)) | @manics ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Amanics+updated%3A2026-10-14..2026-10-20&type=Issues)) | @minrk ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aminrk+updated%3A2026-10-14..2026-10-20&type=Issues))
+
+### 6.1.0 - 2026-10-14
+
+6.1.0 is a small release, fixing some more regressions in 6.0 and adds a few new features.
+6.1.0 also fixes a collection of moderate severity vulnerabilities, all of which require valid authentication, and only one of which affects most JupyterHub deployments.
+These security fixes have all been backported to 5.5.3.
+All deployments are encouraged to upgrade to JupyterHub 5.5.3 or 6.1.0.
+
+Only this one affects most deployments:
+
+- [GHSA-hx46-2cv3-mh6g] - denial of service via invalid spawner options
+
+Others affect a small minority of deployments:
+
+- [GHSA-5jhc-4h3c-q97h] - Incomplete privilege drop in LocalProcessSpawner when `setgroups()` fails (rare)
+- [GHSA-93gc-h923-mp36] - Insufficient validation of user and service names in URL components (requires admin permissions OR unconstrained user-selected usernames)
+- [GHSA-r764-xgvf-jrfj] - SharedPasswordAuthenticator: missing username normalization (only affects deployments using SharedPasswordAuthenticator with `admin_users`)
+- [GHSA-pvm9-48cg-w76j] - `token_expires_in_max_seconds` not properly enforced when set (not default)
+
+And one is only exploitable by users who already have admin-level permissions:
+
+- [GHSA-x7xh-7hc7-9436] - missing validation on user rename API, leading to XSS
+
+([full changelog](https://github.com/jupyterhub/jupyterhub/compare/6.0.1...6.1.0))
+
+#### New features added
+
+- Add reconcile_auth_state_hook [#5557](https://github.com/jupyterhub/jupyterhub/pull/5557) ([@yuvipanda](https://github.com/yuvipanda), [@minrk](https://github.com/minrk))
+- Add Authenticator.auth_refresh_strict [#5500](https://github.com/jupyterhub/jupyterhub/pull/5500) ([@minrk](https://github.com/minrk), [@willingc](https://github.com/willingc))
+
+#### Bugs fixed
+
+- Set upper bound on token lengths [#5553](https://github.com/jupyterhub/jupyterhub/pull/5553) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics), [@willingc](https://github.com/willingc))
+- fix scope filter on POST /users/:name/tokens for services [#5554](https://github.com/jupyterhub/jupyterhub/pull/5554) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- fix one remaining tornado request in singleuser mixin [#5536](https://github.com/jupyterhub/jupyterhub/pull/5536) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- Fix _remove_process_files: transform url to socket path [#5535](https://github.com/jupyterhub/jupyterhub/pull/5535) ([@dometto](https://github.com/dometto), [@minrk](https://github.com/minrk))
+- Tag `oauth_require_pkce` with `config` [#5533](https://github.com/jupyterhub/jupyterhub/pull/5533) ([@lnicola](https://github.com/lnicola), [@minrk](https://github.com/minrk))
+
+#### Maintenance and upkeep improvements
+
+- try even more to reduce flaky browser tests [#5555](https://github.com/jupyterhub/jupyterhub/pull/5555) ([@minrk](https://github.com/minrk))
+- minor pytest cleanup [#5523](https://github.com/jupyterhub/jupyterhub/pull/5523) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- add agents.md preventing generated contributions [#5522](https://github.com/jupyterhub/jupyterhub/pull/5522) ([@minrk](https://github.com/minrk), [@Yann-P](https://github.com/Yann-P), [@willingc](https://github.com/willingc))
+
+#### Documentation improvements
+
+- add doc on idleness [#5529](https://github.com/jupyterhub/jupyterhub/pull/5529) ([@minrk](https://github.com/minrk), [@agoose77](https://github.com/agoose77), [@jnywong](https://github.com/jnywong), [@manics](https://github.com/manics), [@sarahw-earthscope](https://github.com/sarahw-earthscope), [@willingc](https://github.com/willingc))
+
+#### Contributors to this release
+
+The following people contributed discussions, new ideas, code and documentation contributions, and review.
+See [our definition of contributors](https://github-activity.readthedocs.io/en/latest/use/#how-does-this-tool-define-contributions-in-the-reports).
+
+([GitHub contributors page for this release](https://github.com/jupyterhub/jupyterhub/graphs/contributors?from=2026-09-14&to=2026-10-14&type=c))
+
+@agoose77 ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aagoose77+updated%3A2026-09-14..2026-10-14&type=Issues)) | @benz0li ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Abenz0li+updated%3A2026-09-14..2026-10-14&type=Issues)) | @dometto ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Adometto+updated%3A2026-09-14..2026-10-14&type=Issues)) | @jnywong ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ajnywong+updated%3A2026-09-14..2026-10-14&type=Issues)) | @lnicola ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Alnicola+updated%3A2026-09-14..2026-10-14&type=Issues)) | @manics ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Amanics+updated%3A2026-09-14..2026-10-14&type=Issues)) | @meeseeksmachine ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ameeseeksmachine+updated%3A2026-09-14..2026-10-14&type=Issues)) | @minrk ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aminrk+updated%3A2026-09-14..2026-10-14&type=Issues)) | @sarahw-earthscope ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Asarahw-earthscope+updated%3A2026-09-14..2026-10-14&type=Issues)) | @willingc ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Awillingc+updated%3A2026-09-14..2026-10-14&type=Issues)) | @Yann-P ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3AYann-P+updated%3A2026-09-14..2026-10-14&type=Issues)) | @yuvipanda ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ayuvipanda+updated%3A2026-09-14..2026-10-14&type=Issues))
+
+## 6.0
+
+### 6.0.1 - 2026-09-14
+
+6.0.1 is a minor bugfix release fixing a few regressions in 6.0.
+
+([full changelog](https://github.com/jupyterhub/jupyterhub/compare/6.0.0...6.0.1))
+
+#### Bugs fixed
+
+- Fix AttributeError on ClientOSError without os_error in wait_for_http_server [#5515](https://github.com/jupyterhub/jupyterhub/pull/5515) ([@jotamartos](https://github.com/jotamartos), [@minrk](https://github.com/minrk))
+- fix proxy binding on all interfaces [#5512](https://github.com/jupyterhub/jupyterhub/pull/5512) ([@minrk](https://github.com/minrk))
+
+#### Maintenance and upkeep improvements
+
+- try to improve browser test waiting and reporting [#5513](https://github.com/jupyterhub/jupyterhub/pull/5513) ([@minrk](https://github.com/minrk), [@krassowski](https://github.com/krassowski), [@manics](https://github.com/manics))
+- Delete empty PULL_REQUEST_TEMPLATE.md [#5510](https://github.com/jupyterhub/jupyterhub/pull/5510) ([@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+
+#### Contributors to this release
+
+The following people contributed discussions, new ideas, code and documentation contributions, and review.
+See [our definition of contributors](https://github-activity.readthedocs.io/en/latest/use/#how-does-this-tool-define-contributions-in-the-reports).
+
+([GitHub contributors page for this release](https://github.com/jupyterhub/jupyterhub/graphs/contributors?from=2026-09-01&to=2026-09-14&type=c))
+
+@dario-pilori ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Adario-pilori+updated%3A2026-09-01..2026-09-14&type=Issues)) | @jotamartos ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ajotamartos+updated%3A2026-09-01..2026-09-14&type=Issues)) | @krassowski ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Akrassowski+updated%3A2026-09-01..2026-09-14&type=Issues)) | @manics ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Amanics+updated%3A2026-09-01..2026-09-14&type=Issues)) | @minrk ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aminrk+updated%3A2026-09-01..2026-09-14&type=Issues))
+
+### 6.0.0 - 2026-09-01
+
+6.0 is a substantial release with several new features, including a database schema upgrade.
+The breaking changes ought to be minimal, and should affect very few deployments.
+
+Check out [the upgrade documentation](howto:upgrading-v6) for details on significant and breaking changes prior to upgrading.
+
+([full changelog](https://github.com/jupyterhub/jupyterhub/compare/5.4.2...6.0.0))
+
+#### API and Breaking Changes
+
+- BREAKING: spawn options passed as GET query parameters should be prefixed with `opt-` [#5470](https://github.com/jupyterhub/jupyterhub/pull/5470) ([@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+- Require tornado 6.5 [#5465](https://github.com/jupyterhub/jupyterhub/pull/5465) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- use aiohttp for internal http requests [#5447](https://github.com/jupyterhub/jupyterhub/pull/5447) ([@minrk](https://github.com/minrk))
+- remove largely unused statsd metrics [#5407](https://github.com/jupyterhub/jupyterhub/pull/5407) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- Restrict named server servernames [#5192](https://github.com/jupyterhub/jupyterhub/pull/5192) ([@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+- Require Python 3.10 [#5182](https://github.com/jupyterhub/jupyterhub/pull/5182) ([@minrk](https://github.com/minrk), [@consideRatio](https://github.com/consideRatio), [@manics](https://github.com/manics), [@rgaiacs](https://github.com/rgaiacs))
+
+#### New features added
+
+- add SpawnException [#5464](https://github.com/jupyterhub/jupyterhub/pull/5464) ([@minrk](https://github.com/minrk), [@jnywong](https://github.com/jnywong))
+- add JupyterHub.extra_user_scopes [#5463](https://github.com/jupyterhub/jupyterhub/pull/5463) ([@minrk](https://github.com/minrk), [@agoose77](https://github.com/agoose77))
+- add GET, PUT, PATCH for server endpoints [#5443](https://github.com/jupyterhub/jupyterhub/pull/5443) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- Support usage of unix sockets in configurable proxy [#5397](https://github.com/jupyterhub/jupyterhub/pull/5397) ([@dometto](https://github.com/dometto), [@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+- add user_info to User, use it in jupyterhub-singleuser [#5317](https://github.com/jupyterhub/jupyterhub/pull/5317) ([@kreuzert](https://github.com/kreuzert), [@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+- Add ability to assign groups to users in SharedPasswordAuthenticator [#5298](https://github.com/jupyterhub/jupyterhub/pull/5298) ([@yuvipanda](https://github.com/yuvipanda), [@ateucher](https://github.com/ateucher), [@ericvd-ucb](https://github.com/ericvd-ucb), [@minrk](https://github.com/minrk), [@shaneknapp](https://github.com/shaneknapp))
+- add start:servers scope [#5297](https://github.com/jupyterhub/jupyterhub/pull/5297) ([@minrk](https://github.com/minrk))
+- add configurable service.timeout [#5207](https://github.com/jupyterhub/jupyterhub/pull/5207) ([@minrk](https://github.com/minrk), [@willingc](https://github.com/willingc))
+- Add Server Start Time and Profile Used columns to admin dashboard [#5173](https://github.com/jupyterhub/jupyterhub/pull/5173) ([@dragz](https://github.com/dragz), [@erawn](https://github.com/erawn), [@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+- Add Stop Server Button to Spawn Pending Pages [#5080](https://github.com/jupyterhub/jupyterhub/pull/5080) ([@mynkyu](https://github.com/mynkyu), [@Paul2708](https://github.com/Paul2708), [@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+- enable PKCE for internal OAuth [#4936](https://github.com/jupyterhub/jupyterhub/pull/4936) ([@minrk](https://github.com/minrk))
+
+#### Enhancements made
+
+- login: add show/hide password toggle [#5183](https://github.com/jupyterhub/jupyterhub/pull/5183) ([@Rameshkumar31595](https://github.com/Rameshkumar31595), [@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+
+#### Bugs fixed
+
+- trade remaining gen.with_timeout for asyncio.wait_for with shield [#5498](https://github.com/jupyterhub/jupyterhub/pull/5498) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- make sure user_info is persisted [#5497](https://github.com/jupyterhub/jupyterhub/pull/5497) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- retry client connector error in proxy [#5492](https://github.com/jupyterhub/jupyterhub/pull/5492) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- Invalid UTF-8 JSON request body returns HTTP 500 instead of HTTP 400 [#5461](https://github.com/jupyterhub/jupyterhub/pull/5461) ([@Tech-Abhang](https://github.com/Tech-Abhang), [@minrk](https://github.com/minrk))
+- fix wait-up on managed services [#5455](https://github.com/jupyterhub/jupyterhub/pull/5455) ([@minrk](https://github.com/minrk))
+- Don't trust input when logging invalid named servers [#5439](https://github.com/jupyterhub/jupyterhub/pull/5439) ([@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+- avoid traceback when write_error is called before prepare [#5420](https://github.com/jupyterhub/jupyterhub/pull/5420) ([@minrk](https://github.com/minrk))
+- avoid logging traceback on HTTPError raised in spawn [#5405](https://github.com/jupyterhub/jupyterhub/pull/5405) ([@minrk](https://github.com/minrk), [@jnywong](https://github.com/jnywong), [@manics](https://github.com/manics))
+- pass db_kwargs to engine during upgrade-db [#5391](https://github.com/jupyterhub/jupyterhub/pull/5391) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- ensure jupyterhub session id is set for cookie-authenticated requests [#5386](https://github.com/jupyterhub/jupyterhub/pull/5386) ([@minrk](https://github.com/minrk), [@willingc](https://github.com/willingc), [@yuvipanda](https://github.com/yuvipanda))
+- allow no-cors GETs from same-origin [#5380](https://github.com/jupyterhub/jupyterhub/pull/5380) ([@minrk](https://github.com/minrk), [@jrdnbradford](https://github.com/jrdnbradford), [@willingc](https://github.com/willingc))
+- make sure public url env is set for managed services [#5359](https://github.com/jupyterhub/jupyterhub/pull/5359) ([@minrk](https://github.com/minrk), [@willingc](https://github.com/willingc))
+- Do not fail when deleting nonexistent server of nonexistent user [#5350](https://github.com/jupyterhub/jupyterhub/pull/5350) ([@nsychev](https://github.com/nsychev), [@minrk](https://github.com/minrk))
+- Prevent treating a role as 'stale' if defined in load_managed_roles [#5344](https://github.com/jupyterhub/jupyterhub/pull/5344) ([@jezwilkinson](https://github.com/jezwilkinson), [@minrk](https://github.com/minrk))
+- Fix red color of failed progress bar [#5342](https://github.com/jupyterhub/jupyterhub/pull/5342) ([@Paul2708](https://github.com/Paul2708), [@minrk](https://github.com/minrk))
+- add external_ssl_authorities to trust bundles [#5290](https://github.com/jupyterhub/jupyterhub/pull/5290) ([@kreuzert](https://github.com/kreuzert), [@minrk](https://github.com/minrk))
+- Fix internal server error of HEAD /hub/logo [#5251](https://github.com/jupyterhub/jupyterhub/pull/5251) ([@Paul2708](https://github.com/Paul2708), [@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+- fix loading stopped servers at startup (regression in 5.4) [#5236](https://github.com/jupyterhub/jupyterhub/pull/5236) ([@minrk](https://github.com/minrk))
+- allow callable default_url to return a falsy value to mean the default behavior [#5195](https://github.com/jupyterhub/jupyterhub/pull/5195) ([@minrk](https://github.com/minrk), [@consideRatio](https://github.com/consideRatio))
+- `headers` does not exist in `web.HTTPError` [#5191](https://github.com/jupyterhub/jupyterhub/pull/5191) ([@manics](https://github.com/manics), [@agoose77](https://github.com/agoose77), [@minrk](https://github.com/minrk))
+
+#### Maintenance and upkeep improvements
+
+- don't put yield fixture in try/finally [#5499](https://github.com/jupyterhub/jupyterhub/pull/5499) ([@minrk](https://github.com/minrk))
+- remove unused local node hook that doesn't work [#5473](https://github.com/jupyterhub/jupyterhub/pull/5473) ([@minrk](https://github.com/minrk))
+- avoid linkcheck on `:8000` [#5448](https://github.com/jupyterhub/jupyterhub/pull/5448) ([@minrk](https://github.com/minrk))
+- Don't rely on package.json postinstall scripts [#5409](https://github.com/jupyterhub/jupyterhub/pull/5409) ([@manics](https://github.com/manics), [@consideRatio](https://github.com/consideRatio), [@minrk](https://github.com/minrk))
+- fix dist artifact name in release [#5395](https://github.com/jupyterhub/jupyterhub/pull/5395) ([@minrk](https://github.com/minrk), [@consideRatio](https://github.com/consideRatio))
+- require jupyter-events >= 0.11 [#5378](https://github.com/jupyterhub/jupyterhub/pull/5378) ([@minrk](https://github.com/minrk), [@bl-aire](https://github.com/bl-aire), [@willingc](https://github.com/willingc))
+- Update dependencies esp. webpack-cli and suppress warnings on npm install [#5375](https://github.com/jupyterhub/jupyterhub/pull/5375) ([@willingc](https://github.com/willingc), [@minrk](https://github.com/minrk))
+- Update pre-commit hooks for prettier and zizmor [#5374](https://github.com/jupyterhub/jupyterhub/pull/5374) ([@willingc](https://github.com/willingc), [@minrk](https://github.com/minrk))
+- try to fix flakiness in test_start_stop_all_servers_on_admin_page [#5372](https://github.com/jupyterhub/jupyterhub/pull/5372) ([@minrk](https://github.com/minrk), [@willingc](https://github.com/willingc))
+- Re-use Browser instance across tests [#5364](https://github.com/jupyterhub/jupyterhub/pull/5364) ([@willingc](https://github.com/willingc), [@minrk](https://github.com/minrk))
+- browser tests: increase default expect timeout to 30s [#5363](https://github.com/jupyterhub/jupyterhub/pull/5363) ([@minrk](https://github.com/minrk), [@willingc](https://github.com/willingc))
+- Update test to not reload the browser until token result is visible [#5362](https://github.com/jupyterhub/jupyterhub/pull/5362) ([@willingc](https://github.com/willingc), [@minrk](https://github.com/minrk))
+- Fix JSX vulnerabilities, lint errors, and dev-server rendering [#5360](https://github.com/jupyterhub/jupyterhub/pull/5360) ([@willingc](https://github.com/willingc), [@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+- Revert "ci: temporary pin-down cryptography" [#5358](https://github.com/jupyterhub/jupyterhub/pull/5358) ([@minrk](https://github.com/minrk))
+- ci: temporary pin-down cryptography [#5351](https://github.com/jupyterhub/jupyterhub/pull/5351) ([@minrk](https://github.com/minrk))
+- Add browser test for named servers with forms [#5345](https://github.com/jupyterhub/jupyterhub/pull/5345) ([@manics](https://github.com/manics), [@consideRatio](https://github.com/consideRatio), [@minrk](https://github.com/minrk))
+- pin pre-commit hooks to shas [#5338](https://github.com/jupyterhub/jupyterhub/pull/5338) ([@minrk](https://github.com/minrk), [@consideRatio](https://github.com/consideRatio))
+- add zizmor to pre-commit, address lint [#5319](https://github.com/jupyterhub/jupyterhub/pull/5319) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- update links, ignores for linkcheck [#5318](https://github.com/jupyterhub/jupyterhub/pull/5318) ([@minrk](https://github.com/minrk))
+- replace ruff with black, flake8, etc. [#5315](https://github.com/jupyterhub/jupyterhub/pull/5315) ([@minrk](https://github.com/minrk), [@consideRatio](https://github.com/consideRatio), [@manics](https://github.com/manics), [@yuvipanda](https://github.com/yuvipanda))
+- update and pin redocly lint [#5312](https://github.com/jupyterhub/jupyterhub/pull/5312) ([@minrk](https://github.com/minrk))
+- reduce coverage for mysql/postgres tests [#5287](https://github.com/jupyterhub/jupyterhub/pull/5287) ([@minrk](https://github.com/minrk))
+- increase timeout waiting for stop server button [#5286](https://github.com/jupyterhub/jupyterhub/pull/5286) ([@minrk](https://github.com/minrk))
+- rework wait for spawn progress message [#5285](https://github.com/jupyterhub/jupyterhub/pull/5285) ([@minrk](https://github.com/minrk))
+- enable subprocess coverage [#5278](https://github.com/jupyterhub/jupyterhub/pull/5278) ([@minrk](https://github.com/minrk))
+- specify psycopg for postgres tests [#5276](https://github.com/jupyterhub/jupyterhub/pull/5276) ([@minrk](https://github.com/minrk))
+- enable trusted publishing [#5242](https://github.com/jupyterhub/jupyterhub/pull/5242) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- browser test_spawn_pending_progress : fix server ready expectation [#5238](https://github.com/jupyterhub/jupyterhub/pull/5238) ([@minrk](https://github.com/minrk))
+- update license metadata [#5209](https://github.com/jupyterhub/jupyterhub/pull/5209) ([@minrk](https://github.com/minrk), [@consideRatio](https://github.com/consideRatio))
+- Change event-schemas version to string [#4998](https://github.com/jupyterhub/jupyterhub/pull/4998) ([@manics](https://github.com/manics), [@consideRatio](https://github.com/consideRatio), [@minrk](https://github.com/minrk))
+
+#### Documentation improvements
+
+- Minor typos in upgrade-v6 doc [#5495](https://github.com/jupyterhub/jupyterhub/pull/5495) ([@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+- changelog for 6.0 prerelease [#5490](https://github.com/jupyterhub/jupyterhub/pull/5490) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+- update changelog from 5.x [#5489](https://github.com/jupyterhub/jupyterhub/pull/5489) ([@minrk](https://github.com/minrk))
+- Update README to reflect the minimum supported Python version [#5457](https://github.com/jupyterhub/jupyterhub/pull/5457) ([@Tech-Abhang](https://github.com/Tech-Abhang), [@minrk](https://github.com/minrk))
+- Include XRSF element in custom-roles example form [#5454](https://github.com/jupyterhub/jupyterhub/pull/5454) ([@milliams](https://github.com/milliams), [@minrk](https://github.com/minrk))
+- Remove/replace some broken links [#5438](https://github.com/jupyterhub/jupyterhub/pull/5438) ([@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+- DB upgrade: not safe to delete database [#5437](https://github.com/jupyterhub/jupyterhub/pull/5437) ([@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+- Fix some links that are permanently redirected in the linkcheck [#5408](https://github.com/jupyterhub/jupyterhub/pull/5408) ([@manics](https://github.com/manics), [@consideRatio](https://github.com/consideRatio))
+- Add bwJupyter to the deployment gallery [#5389](https://github.com/jupyterhub/jupyterhub/pull/5389) ([@Paul2708](https://github.com/Paul2708), [@minrk](https://github.com/minrk))
+- Add VU Amsterdam to the deployment gallery [#5343](https://github.com/jupyterhub/jupyterhub/pull/5343) ([@wilkinvr](https://github.com/wilkinvr), [@minrk](https://github.com/minrk))
+- Fix outdated Code of Conduct links in contributing docs [#5341](https://github.com/jupyterhub/jupyterhub/pull/5341) ([@sixonenines](https://github.com/sixonenines), [@rgaiacs](https://github.com/rgaiacs))
+- update changelog from 5.4.4 [#5334](https://github.com/jupyterhub/jupyterhub/pull/5334) ([@minrk](https://github.com/minrk), [@consideRatio](https://github.com/consideRatio))
+- docs: update JSX README and remove outdated place command [#5266](https://github.com/jupyterhub/jupyterhub/pull/5266) ([@anny0811](https://github.com/anny0811), [@minrk](https://github.com/minrk))
+- Add link to roadmap workshop [#5264](https://github.com/jupyterhub/jupyterhub/pull/5264) ([@rgaiacs](https://github.com/rgaiacs), [@betatim](https://github.com/betatim), [@minrk](https://github.com/minrk))
+- Fix command to check Node.js version in setup.md [#5261](https://github.com/jupyterhub/jupyterhub/pull/5261) ([@LUC4R4T0R](https://github.com/LUC4R4T0R), [@rgaiacs](https://github.com/rgaiacs))
+- changelog for 5.4.3 [#5237](https://github.com/jupyterhub/jupyterhub/pull/5237) ([@minrk](https://github.com/minrk))
+- Link to compass contributor guide [#5227](https://github.com/jupyterhub/jupyterhub/pull/5227) ([@shaneknapp](https://github.com/shaneknapp), [@minrk](https://github.com/minrk))
+- add note about roadmap workshop to roadmap page [#5226](https://github.com/jupyterhub/jupyterhub/pull/5226) ([@minrk](https://github.com/minrk))
+- point to testing config sooner [#5225](https://github.com/jupyterhub/jupyterhub/pull/5225) ([@minrk](https://github.com/minrk), [@consideRatio](https://github.com/consideRatio))
+- typo: POSIX [#5224](https://github.com/jupyterhub/jupyterhub/pull/5224) ([@minrk](https://github.com/minrk), [@consideRatio](https://github.com/consideRatio))
+- fix linkcheck [#5213](https://github.com/jupyterhub/jupyterhub/pull/5213) ([@minrk](https://github.com/minrk))
+- small fix to server api start/stop example [#5204](https://github.com/jupyterhub/jupyterhub/pull/5204) ([@kellyrowland](https://github.com/kellyrowland), [@consideRatio](https://github.com/consideRatio))
+- Use admonition in documentation [#5198](https://github.com/jupyterhub/jupyterhub/pull/5198) ([@rgaiacs](https://github.com/rgaiacs))
+- Add noxfile.py [#5197](https://github.com/jupyterhub/jupyterhub/pull/5197) ([@rgaiacs](https://github.com/rgaiacs), [@minrk](https://github.com/minrk))
+- docs - update jupyterhub repo links to main branch [#5194](https://github.com/jupyterhub/jupyterhub/pull/5194) ([@kellyrowland](https://github.com/kellyrowland), [@minrk](https://github.com/minrk))
+- remove jupytercon banner [#5165](https://github.com/jupyterhub/jupyterhub/pull/5165) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+
+#### Contributors to this release
+
+The following people contributed discussions, new ideas, code and documentation contributions, and review.
+See [our definition of contributors](https://github-activity.readthedocs.io/en/latest/use/#how-does-this-tool-define-contributions-in-the-reports).
+
+([GitHub contributors page for this release](https://github.com/jupyterhub/jupyterhub/graphs/contributors?from=2025-10-24&to=2026-09-01&type=c))
+
+@agoose77 ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aagoose77+updated%3A2025-10-24..2026-09-01&type=Issues)) | @anny0811 ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aanny0811+updated%3A2025-10-24..2026-09-01&type=Issues)) | @ateucher ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aateucher+updated%3A2025-10-24..2026-09-01&type=Issues)) | @betatim ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Abetatim+updated%3A2025-10-24..2026-09-01&type=Issues)) | @bl-aire ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Abl-aire+updated%3A2025-10-24..2026-09-01&type=Issues)) | @clhedrick ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aclhedrick+updated%3A2025-10-24..2026-09-01&type=Issues)) | @consideRatio ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3AconsideRatio+updated%3A2025-10-24..2026-09-01&type=Issues)) | @dometto ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Adometto+updated%3A2025-10-24..2026-09-01&type=Issues)) | @dragz ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Adragz+updated%3A2025-10-24..2026-09-01&type=Issues)) | @erawn ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aerawn+updated%3A2025-10-24..2026-09-01&type=Issues)) | @ericvd-ucb ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aericvd-ucb+updated%3A2025-10-24..2026-09-01&type=Issues)) | @jezwilkinson ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ajezwilkinson+updated%3A2025-10-24..2026-09-01&type=Issues)) | @jnywong ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ajnywong+updated%3A2025-10-24..2026-09-01&type=Issues)) | @jrdnbradford ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ajrdnbradford+updated%3A2025-10-24..2026-09-01&type=Issues)) | @kellyrowland ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Akellyrowland+updated%3A2025-10-24..2026-09-01&type=Issues)) | @kreuzert ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Akreuzert+updated%3A2025-10-24..2026-09-01&type=Issues)) | @LUC4R4T0R ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3ALUC4R4T0R+updated%3A2025-10-24..2026-09-01&type=Issues)) | @manics ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Amanics+updated%3A2025-10-24..2026-09-01&type=Issues)) | @milliams ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Amilliams+updated%3A2025-10-24..2026-09-01&type=Issues)) | @minrk ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aminrk+updated%3A2025-10-24..2026-09-01&type=Issues)) | @mynkyu ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Amynkyu+updated%3A2025-10-24..2026-09-01&type=Issues)) | @nsychev ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ansychev+updated%3A2025-10-24..2026-09-01&type=Issues)) | @Paul2708 ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3APaul2708+updated%3A2025-10-24..2026-09-01&type=Issues)) | @Rameshkumar31595 ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3ARameshkumar31595+updated%3A2025-10-24..2026-09-01&type=Issues)) | @rgaiacs ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Argaiacs+updated%3A2025-10-24..2026-09-01&type=Issues)) | @shaneknapp ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ashaneknapp+updated%3A2025-10-24..2026-09-01&type=Issues)) | @sixonenines ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Asixonenines+updated%3A2025-10-24..2026-09-01&type=Issues)) | @tbizouerne ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Atbizouerne+updated%3A2025-10-24..2026-09-01&type=Issues)) | @Tech-Abhang ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3ATech-Abhang+updated%3A2025-10-24..2026-09-01&type=Issues)) | @wilkinvr ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Awilkinvr+updated%3A2025-10-24..2026-09-01&type=Issues)) | @willingc ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Awillingc+updated%3A2025-10-24..2026-09-01&type=Issues)) | @yuvipanda ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ayuvipanda+updated%3A2025-10-24..2026-09-01&type=Issues))
+
+## 5.6
+
+### 5.6.0 - 2026-12-16
+
+5.6.0 backports standalone metrics from 6.3.0
+
+([full changelog](https://github.com/jupyterhub/jupyterhub/compare/5.5.5...5.6.0))
+
+#### New features added
+
+- feat: optionally serve `/metrics` endpoint from a dedicated port [#5632](https://github.com/jupyterhub/jupyterhub/pull/5632) ([@jnywong](https://github.com/jnywong), [@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+
+#### Contributors to this release
+
+The following people contributed discussions, new ideas, code and documentation contributions, and review.
+See [our definition of contributors](https://github-activity.readthedocs.io/en/latest/use/#how-does-this-tool-define-contributions-in-the-reports).
+
+([GitHub contributors page for this release](https://github.com/jupyterhub/jupyterhub/graphs/contributors?from=2026-12-14&to=2026-12-14&type=c))
+
+@jnywong ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ajnywong+updated%3A2026-12-14..2026-12-14&type=Issues)) | @manics ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Amanics+updated%3A2026-12-14..2026-12-14&type=Issues)) | @minrk ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aminrk+updated%3A2026-12-14..2026-12-14&type=Issues))
+
+## 5.5
+
+### 5.5.5 - 2026-11-05
+
+5.5.5 fixes a couple more regressions in 5.5.3.
+
+([full changelog](https://github.com/jupyterhub/jupyterhub/compare/5.5.4...5.5.5))
+
+#### Bugs fixed
+
+- Print exception message thrown in LocalProcessSpawner preexec_fn [#5584](https://github.com/jupyterhub/jupyterhub/pull/5584) ([@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+- patch /api/users: fix regression when name is specified with no change [#5579](https://github.com/jupyterhub/jupyterhub/pull/5579) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+
+#### Contributors to this release
+
+The following people contributed discussions, new ideas, code and documentation contributions, and review.
+See [our definition of contributors](https://github-activity.readthedocs.io/en/latest/use/#how-does-this-tool-define-contributions-in-the-reports).
+
+([GitHub contributors page for this release](https://github.com/jupyterhub/jupyterhub/graphs/contributors?from=2026-10-20&to=2026-11-05&type=c))
+
+@manics ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Amanics+updated%3A2026-10-20..2026-11-05&type=Issues)) | @minrk ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aminrk+updated%3A2026-10-20..2026-11-05&type=Issues))
+
+### 5.5.4 - 2026-10-20
+
+5.5.4 fixes a regression in 5.5.3 where 64-character tokens were rejected as invalid,
+when it should have rejected 65+ character tokens.
+
+([full changelog](https://github.com/jupyterhub/jupyterhub/compare/5.5.3...5.5.4))
+
+#### Bugs fixed
+
+- Reject tokens larger than the max_length [#5567](https://github.com/jupyterhub/jupyterhub/pull/5567) ([@enolfc](https://github.com/enolfc), [@minrk](https://github.com/minrk))
+
+#### Contributors to this release
+
+The following people contributed discussions, new ideas, code and documentation contributions, and review.
+See [our definition of contributors](https://github-activity.readthedocs.io/en/latest/use/#how-does-this-tool-define-contributions-in-the-reports).
+
+([GitHub contributors page for this release](https://github.com/jupyterhub/jupyterhub/graphs/contributors?from=2026-10-14&to=2026-10-20&type=c))
+
+@enolfc ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aenolfc+updated%3A2026-10-14..2026-10-20&type=Issues)) | @manics ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Amanics+updated%3A2026-10-14..2026-10-20&type=Issues)) | @minrk ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aminrk+updated%3A2026-10-14..2026-10-20&type=Issues))
+
+### 5.5.3 - 2026-10-14
+
+5.5.3 is a security backport release, fixing a collection of moderate severity vulnerabilities, all of which require valid authentication, and only one of which affects most JupyterHub deployments.
+All deployments are encouraged to upgrade to JupyterHub 5.5.3 or 6.1.0.
+
+Only this one affects most deployments:
+
+- [GHSA-hx46-2cv3-mh6g] - denial of service via invalid spawner options
+
+Others affect a small minority of deployments:
+
+- [GHSA-5jhc-4h3c-q97h] - Incomplete privilege drop in LocalProcessSpawner when `setgroups()` fails (rare)
+- [GHSA-93gc-h923-mp36] - Insufficient validation of user and service names in URL components (requires admin permissions OR unconstrained user-selected usernames)
+- [GHSA-r764-xgvf-jrfj] - SharedPasswordAuthenticator: missing username normalization (only affects deployments using SharedPasswordAuthenticator with `admin_users`)
+- [GHSA-pvm9-48cg-w76j] - `token_expires_in_max_seconds` not properly enforced when set (not default)
+
+And one is only exploitable by users who already have admin-level permissions:
+
+- [GHSA-x7xh-7hc7-9436] - missing validation on user rename API, leading to XSS
+
+[GHSA-hx46-2cv3-mh6g]: https://github.com/jupyterhub/jupyterhub/security/advisories/GHSA-hx46-2cv3-mh6g
+[GHSA-5jhc-4h3c-q97h]: https://github.com/jupyterhub/jupyterhub/security/advisories/GHSA-5jhc-4h3c-q97h
+[GHSA-93gc-h923-mp36]: https://github.com/jupyterhub/jupyterhub/security/advisories/GHSA-93gc-h923-mp36
+[GHSA-r764-xgvf-jrfj]: https://github.com/jupyterhub/jupyterhub/security/advisories/GHSA-r764-xgvf-jrfj
+[GHSA-pvm9-48cg-w76j]: https://github.com/jupyterhub/jupyterhub/security/advisories/GHSA-pvm9-48cg-w76j
+[GHSA-x7xh-7hc7-9436]: https://github.com/jupyterhub/jupyterhub/security/advisories/GHSA-x7xh-7hc7-9436
+
+#### Bugs fixed
+
+- Set upper bound on token lengths [#5553](https://github.com/jupyterhub/jupyterhub/pull/5553) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics), [@willingc](https://github.com/willingc))
+- fix scope filter on POST /users/:name/tokens for services [#5554](https://github.com/jupyterhub/jupyterhub/pull/5554) ([@minrk](https://github.com/minrk), [@manics](https://github.com/manics))
+
+#### Maintenance and upkeep improvements
+
+- try even more to reduce flaky browser tests [#5555](https://github.com/jupyterhub/jupyterhub/pull/5555) ([@minrk](https://github.com/minrk))
+- try to improve browser test waiting and reporting [#5513](https://github.com/jupyterhub/jupyterhub/pull/5513) ([@minrk](https://github.com/minrk), [@krassowski](https://github.com/krassowski), [@manics](https://github.com/manics))
+
+#### Contributors to this release
+
+The following people contributed discussions, new ideas, code and documentation contributions, and review.
+See [our definition of contributors](https://github-activity.readthedocs.io/en/latest/use/#how-does-this-tool-define-contributions-in-the-reports).
+
+([GitHub contributors page for this release](https://github.com/jupyterhub/jupyterhub/graphs/contributors?from=2026-09-14&to=2026-10-14&type=c))
+
+@krassowski ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Akrassowski+updated%3A2026-09-14..2026-10-14&type=Issues)) | @manics ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Amanics+updated%3A2026-09-14..2026-10-14&type=Issues)) | @minrk ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aminrk+updated%3A2026-09-14..2026-10-14&type=Issues)) | @willingc ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Awillingc+updated%3A2026-09-14..2026-10-14&type=Issues))
+
+### 5.5.2 - 2026-09-01
+
+5.5.2 is a security release fixing a low severity vulnerability in user-initiated sharing when users have been renamed
+
+- [GHSA-mj6q-mp44-53v8](https://github.com/jupyterhub/jupyterhub/security/advisories/GHSA-mj6q-mp44-53v8) (CVE pending)
+
+([full changelog](https://github.com/jupyterhub/jupyterhub/compare/5.5.1...5.5.2))
+
+### 5.5.1 - 2026-08-10
+
+5.5.1 is a security release, fixing two vulnerabilities that affect a small minority of deployments, and backporting small bugfixes.
+
+One high-level security vulnerability in user-initiated sharing is patched (no effect on deployments without user-initiated sharing):
+
+- [GHSA-c4gm-pwx9-9w8j](https://github.com/jupyterhub/jupyterhub/security/advisories/GHSA-c4gm-pwx9-9w8j) (CVE pending)
+
+One low-level vulnerability in enforcing partial admin-level restrictions (no effect unless you have _filtered_ admin roles: `admin:users!group=...` or `admin:groups!group=...`):
+
+- [GHSA-69wv-m5fw-2fhp](https://github.com/jupyterhub/jupyterhub/security/advisories/GHSA-69wv-m5fw-2fhp) (CVE pending)
+
+Security advisories are published 7 days after release.
+
+([full changelog](https://github.com/jupyterhub/jupyterhub/compare/5.5.0...5.5.1))
+
+#### Bugs fixed
+
+- Backport PR #5461 on branch 5.x (Invalid UTF-8 JSON request body returns HTTP 500 instead of HTTP 400) [#5487](https://github.com/jupyterhub/jupyterhub/pull/5487) ([@Tech-Abhang](https://github.com/Tech-Abhang), [@minrk](https://github.com/minrk))
+- Backport PR #5420 on branch 5.x (avoid traceback when write_error is called before prepare) [#5486](https://github.com/jupyterhub/jupyterhub/pull/5486) ([@minrk](https://github.com/minrk))
+
+#### Maintenance and upkeep improvements
+
+- 5.x: npm audit fix [#5485](https://github.com/jupyterhub/jupyterhub/pull/5485) ([@minrk](https://github.com/minrk))
+- Remove/replace some broken links
+  [#5438](https://github.com/jupyterhub/jupyterhub/pull/5438) ([@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+
+### 5.5.0 - 2026-06-10
+
+5.5.0 backports more bugfixes from the upcoming 6.0 release,
+as well as the new {attr}`.SharedPasswordAuthenticator.password_groups` option.
+
+One moderate-level security vulnerability is patched:
+
+- [GHSA-p43p-whwx-q52h](https://github.com/jupyterhub/jupyterhub/security/advisories/GHSA-p43p-whwx-q52h) (CVE-2026-54338): Unauthenticated Denial of Service via Unbounded Username Logging on Failed Login
+
+Security advisories are published 7 days after release.
+
+([full changelog](https://github.com/jupyterhub/jupyterhub/compare/5.4.6...5.5.0))
+
+#### New features added
+
+- Backport PR #5298 on branch 5.x (Add ability to assign groups to users in SharedPasswordAuthenticator) [#5411](https://github.com/jupyterhub/jupyterhub/pull/5411) ([@yuvipanda](https://github.com/yuvipanda), [@minrk](https://github.com/minrk))
+
+#### Bugs fixed
+
+- Backport PR #5391 on branch 5.x (pass db_kwargs to engine during upgrade-db) [#5417](https://github.com/jupyterhub/jupyterhub/pull/5417) ([@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+- Backport PR #5386 on branch 5.x (ensure jupyterhub session id is set for cookie-authenticated requests) [#5416](https://github.com/jupyterhub/jupyterhub/pull/5416) ([@minrk](https://github.com/minrk))
+- Backport PR #5290 on branch 5.x (add external_ssl_authorities to trust bundles) [#5415](https://github.com/jupyterhub/jupyterhub/pull/5415) ([@kreuzert](https://github.com/kreuzert), [@minrk](https://github.com/minrk))
+- Backport PR #5251 on branch 5.x (Fix internal server error of HEAD /hub/logo) [#5412](https://github.com/jupyterhub/jupyterhub/pull/5412) ([@Paul2708](https://github.com/Paul2708), [@manics](https://github.com/manics), [@minrk](https://github.com/minrk))
+- Backport PR #5405 on branch 5.x (avoid logging traceback on HTTPError raised in spawn) [#5410](https://github.com/jupyterhub/jupyterhub/pull/5410) ([@minrk](https://github.com/minrk))
+
+#### Contributors to this release
+
+The following people contributed discussions, new ideas, code and documentation contributions, and review.
+See [our definition of contributors](https://github-activity.readthedocs.io/en/latest/use/#how-does-this-tool-define-contributions-in-the-reports).
+
+([GitHub contributors page for this release](https://github.com/jupyterhub/jupyterhub/graphs/contributors?from=2026-04-28&to=2026-06-10&type=c))
+
+@manics ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Amanics)) | @minrk ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aminrk)) | @yuvipanda ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ayuvipanda)) | @kreuzert ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Akreuzert)) | @Paul2708 ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3APaul2708))
+
 ## 5.4
+
+### 5.4.6 - 2026-05-05
+
+5.4.6 fixes a regression in 5.4.5, as well as some other bugs.
+
+([full changelog](https://github.com/jupyterhub/jupyterhub/compare/5.4.5...5.4.6))
+
+#### Bugs fixed
+
+- allow no-cors GETs from same-origin [#5380](https://github.com/jupyterhub/jupyterhub/pull/5380) ([@minrk](https://github.com/minrk), [@willingc](https://github.com/willingc))
+- make sure public url env is set for managed services [#5359](https://github.com/jupyterhub/jupyterhub/pull/5359) ([@minrk](https://github.com/minrk), [@willingc](https://github.com/willingc))
+- Prevent treating a role as 'stale' if defined in load_managed_roles [#5344](https://github.com/jupyterhub/jupyterhub/pull/5344) ([@jezwilkinson](https://github.com/jezwilkinson), [@minrk](https://github.com/minrk))
+
+#### Contributors to this release
+
+The following people contributed discussions, new ideas, code and documentation contributions, and review.
+See [our definition of contributors](https://github-activity.readthedocs.io/en/latest/use/#how-does-this-tool-define-contributions-in-the-reports).
+
+([GitHub contributors page for this release](https://github.com/jupyterhub/jupyterhub/graphs/contributors?from=2026-04-28&to=2026-05-05&type=c))
+
+@jezwilkinson ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ajezwilkinson+updated%3A2026-04-28..2026-05-05&type=Issues)) | @krassowski ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Akrassowski+updated%3A2026-04-28..2026-05-05&type=Issues)) | @kreuzert ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Akreuzert+updated%3A2026-04-28..2026-05-05&type=Issues)) | @manics ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Amanics+updated%3A2026-04-28..2026-05-05&type=Issues)) | @minrk ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aminrk+updated%3A2026-04-28..2026-05-05&type=Issues)) | @willingc ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Awillingc+updated%3A2026-04-28..2026-05-05&type=Issues))
+
+### 5.4.5 - 2026-04-28
+
+```{important}
+5.4.5 is a security release, fixing a moderate-severity CSRF vulnerability in JupyterHub ([CVE-2026-40864]).
+```
+
+The advisory will be published 7 days after release (2026-05-05).
+
+[CVE-2026-40864]: https://github.com/jupyterhub/jupyterhub/security/advisories/GHSA-m68r-v472-jgq9
+
+([full changelog](https://github.com/jupyterhub/jupyterhub/compare/5.4.4...5.4.5))
+
+#### Bugs fixed
+
+- Do not fail when deleting nonexistent server of nonexistent user [#5350](https://github.com/jupyterhub/jupyterhub/pull/5350) ([@nsychev](https://github.com/nsychev), [@minrk](https://github.com/minrk))
+- Fix red color of failed progress bar [#5342](https://github.com/jupyterhub/jupyterhub/pull/5342) ([@Paul2708](https://github.com/Paul2708), [@minrk](https://github.com/minrk))
+
+#### Maintenance and upkeep improvements
+
+- ci: temporary pin-down cryptography [#5351](https://github.com/jupyterhub/jupyterhub/pull/5351) ([@minrk](https://github.com/minrk))
+- 5.x: backport workflow updates [#5346](https://github.com/jupyterhub/jupyterhub/pull/5346) ([@minrk](https://github.com/minrk))
+
+#### Contributors to this release
+
+The following people contributed discussions, new ideas, code and documentation contributions, and review.
+See [our definition of contributors](https://github-activity.readthedocs.io/en/latest/use/#how-does-this-tool-define-contributions-in-the-reports).
+
+([GitHub contributors page for this release](https://github.com/jupyterhub/jupyterhub/graphs/contributors?from=2026-03-26&to=2026-04-28&type=c))
+
+@consideRatio ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3AconsideRatio+updated%3A2026-03-26..2026-04-28&type=Issues)) | @manics ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Amanics+updated%3A2026-03-26..2026-04-28&type=Issues)) | @meeseeksmachine ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ameeseeksmachine+updated%3A2026-03-26..2026-04-28&type=Issues)) | @minrk ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Aminrk+updated%3A2026-03-26..2026-04-28&type=Issues)) | @nsychev ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Ansychev+updated%3A2026-03-26..2026-04-28&type=Issues)) | @Paul2708 ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3APaul2708+updated%3A2026-03-26..2026-04-28&type=Issues)) | @rgaiacs ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Argaiacs+updated%3A2026-03-26..2026-04-28&type=Issues)) | @sixonenines ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Asixonenines+updated%3A2026-03-26..2026-04-28&type=Issues)) | @wilkinvr ([activity](https://github.com/search?q=repo%3Ajupyterhub%2Fjupyterhub+involves%3Awilkinvr+updated%3A2026-03-26..2026-04-28&type=Issues))
 
 ### 5.4.4 - 2026-03-26
 

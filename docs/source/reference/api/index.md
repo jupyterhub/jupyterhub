@@ -31,6 +31,8 @@ proxy
 user
 service
 services.auth
+singleuser
+httpclient
 ```
 
 [openapi initiative]: https://www.openapis.org/

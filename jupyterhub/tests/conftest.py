@@ -34,9 +34,7 @@ from subprocess import TimeoutExpired
 from unittest import mock
 from warnings import warn
 
-import pytest_asyncio
-from packaging.version import parse as parse_version
-from pytest import fixture, mark, raises
+from pytest import fixture, raises
 from sqlalchemy import event
 from tornado.httpclient import HTTPError
 from tornado.platform.asyncio import AsyncIOMainLoop
@@ -61,45 +59,19 @@ from .utils import add_user
 # global db session object
 _db = None
 
-_pytest_asyncio_24 = parse_version(pytest_asyncio.__version__) >= parse_version(
-    "0.24.0.dev0"
-)
 
-
-def pytest_collection_modifyitems(items):
-    if _pytest_asyncio_24:
-        # apply loop_scope="module" to all async tests by default
-        # this is only for pytest_asyncio >= 0.24
-        # pytest_asyncio < 0.24 uses overridden `event_loop` fixture
-        # this can be hopefully be removed in favor of config if
-        # https://github.com/pytest-dev/pytest-asyncio/issues/793
-        # is addressed
-        pytest_asyncio_tests = (
-            item for item in items if pytest_asyncio.is_async_test(item)
-        )
-        asyncio_scope_marker = mark.asyncio(loop_scope="module")
-        for async_test in pytest_asyncio_tests:
-            # add asyncio marker _if_ not already present
-            asyncio_marker = async_test.get_closest_marker('asyncio')
-            if not asyncio_marker or not asyncio_marker.kwargs:
-                async_test.add_marker(asyncio_scope_marker, append=False)
-
-
-if not _pytest_asyncio_24:
-    # pre-pytest-asyncio 0.24, overriding event_loop fixture
-    # was the way to change scope of event_loop
-    # post-0.24 uses modifyitems above
-    @fixture(scope='module')
-    def event_loop(request):
-        """Same as pytest-asyncio.event_loop, but re-scoped to module-level"""
-        event_loop = asyncio.new_event_loop()
-        asyncio.set_event_loop(event_loop)
-        return event_loop
+@fixture(scope='module', autouse=True)
+def tmp_cwd(tmp_path_factory, request):
+    # avoid contamination with cwd by always running tests in a tempdir
+    cwd = os.getcwd()
+    os.chdir(tmp_path_factory.mktemp(f"cwd-{request.node.path.stem}"))
+    yield
+    os.chdir(cwd)
 
 
 @fixture(scope='module')
-def ssl_tmpdir(tmpdir_factory):
-    return tmpdir_factory.mktemp('ssl')
+def ssl_tmpdir(tmp_path_factory, request):
+    return tmp_path_factory.mktemp(f"ssl-{request.node.path.stem}")
 
 
 @fixture(scope='module')
@@ -115,19 +87,17 @@ async def app(request, ssl_tmpdir):
 
     mocked_app = MockHub.instance(**kwargs)
 
-    def fin():
-        # disconnect logging during cleanup because pytest closes captured FDs prematurely
-        mocked_app.log.handlers = []
-        MockHub.clear_instance()
-        try:
-            mocked_app.stop()
-        except Exception as e:
-            print(f"Error stopping Hub: {e}", file=sys.stderr)
-
-    request.addfinalizer(fin)
     await mocked_app.initialize([])
     await mocked_app.start()
-    return mocked_app
+    yield mocked_app
+
+    # disconnect logging during cleanup because pytest closes captured FDs prematurely
+    mocked_app.log.handlers = []
+    MockHub.clear_instance()
+    try:
+        await mocked_app.stop()
+    except Exception as e:
+        print(f"Error stopping Hub: {e}", file=sys.stderr)
 
 
 @fixture
@@ -190,52 +160,50 @@ async def cleanup_after(request):
     without having to launch a whole new app
     """
 
-    try:
-        yield
-    finally:
-        if _db is not None:
-            # cleanup after failed transactions
-            _db.rollback()
+    yield
+    if _db is not None:
+        # cleanup after failed transactions
+        _db.rollback()
 
-        if not MockHub.initialized():
-            return
-        app = MockHub.instance()
-        if app.db_file.closed:
-            return
+    if not MockHub.initialized():
+        return
+    app = MockHub.instance()
+    if app.db_file.closed:
+        return
 
-        # cleanup users
-        for orm_user in app.db.query(orm.User):
-            user = app.users[orm_user]
-            for name, spawner in list(user.spawners.items()):
-                if spawner.active:
-                    try:
-                        await app.proxy.delete_user(user, name)
-                    except HTTPError:
-                        pass
-                    print(f"Stopping leftover server {spawner._log_name}")
-                    await user.stop(name)
-            if user.name not in {'admin', 'user'}:
-                app.log.debug(f"Deleting test user {user.name}")
-                app.users.delete(user.id)
-        # delete groups
-        for group in app.db.query(orm.Group):
-            app.log.debug(f"Deleting test group {group.name}")
-            app.db.delete(group)
-        # delete shares
-        for share in app.db.query(orm.Share):
-            app.log.debug(f"Deleting test share {share}")
-            app.db.delete(share)
+    # cleanup users
+    for orm_user in app.db.query(orm.User):
+        user = app.users[orm_user]
+        for name, spawner in list(user.spawners.items()):
+            if spawner.active:
+                try:
+                    await app.proxy.delete_user(user, name)
+                except HTTPError:
+                    pass
+                print(f"Stopping leftover server {spawner._log_name}")
+                await user.stop(name)
+        if user.name not in {'admin', 'user'}:
+            app.log.debug(f"Deleting test user {user.name}")
+            app.users.delete(user.id)
+    # delete groups
+    for group in app.db.query(orm.Group):
+        app.log.debug(f"Deleting test group {group.name}")
+        app.db.delete(group)
+    # delete shares
+    for share in app.db.query(orm.Share):
+        app.log.debug(f"Deleting test share {share}")
+        app.db.delete(share)
 
-        # clear services
-        for name, service in app._service_map.items():
-            if service.managed:
-                service.stop()
-        for orm_service in app.db.query(orm.Service):
-            if orm_service.oauth_client:
-                app.oauth_provider.remove_client(orm_service.oauth_client_id)
-            app.db.delete(orm_service)
-        app._service_map.clear()
-        app.db.commit()
+    # clear services
+    for name, service in app._service_map.items():
+        if service.managed:
+            service.stop()
+    for orm_service in app.db.query(orm.Service):
+        if orm_service.oauth_client:
+            app.oauth_provider.remove_client(orm_service.oauth_client_id)
+        app.db.delete(orm_service)
+    app._service_map.clear()
+    app.db.commit()
 
 
 _username_counter = 0
@@ -271,6 +239,13 @@ def user(app):
 def admin_user(app, username):
     """Fixture for creating a temporary admin user"""
     user = add_user(app.db, app, name=new_username('testadmin'), admin=True)
+    yield user
+
+
+@fixture
+def user_needs_escaping(app):
+    """User with name that needs escaping"""
+    user = add_user(app.db, app, name=new_username("testuser<'&\">"))
     yield user
 
 
@@ -490,6 +465,15 @@ def bad_spawn(app):
 
 
 @fixture
+def custom_bad_spawn(app):
+    """Fixture enabling BadSpawner"""
+    with mock.patch.dict(
+        app.tornado_settings, {'spawner_class': mocking.CustomBadSpawner}
+    ):
+        yield
+
+
+@fixture
 def slow_bad_spawn(app):
     """Fixture enabling SlowBadSpawner"""
     with mock.patch.dict(
@@ -502,6 +486,15 @@ def slow_bad_spawn(app):
 def form_spawn(app):
     """Fixture enabling FormSpawner"""
     with mock.patch.dict(app.tornado_settings, {'spawner_class': mocking.FormSpawner}):
+        yield
+
+
+@fixture
+def named_servers(app):
+    with mock.patch.dict(
+        app.tornado_settings,
+        {'allow_named_servers': True, 'named_server_limit_per_user': 2},
+    ):
         yield
 
 
@@ -648,3 +641,19 @@ def service_data(service_name):
         "oauth_client_allowed_scopes": ["inherit"],
         "info": {'foo': 'bar'},
     }
+
+
+@fixture
+def no_proxy_activity(app):
+    """Disable activity tracking from proxy"""
+    real_get_routes = app.proxy.get_all_routes
+
+    async def get_routes():
+        routes = await real_get_routes()
+        for route in routes.values():
+            if "data" in route:
+                route["data"].pop("last_activity", None)
+        return routes
+
+    with mock.patch.object(app.proxy, "get_all_routes", get_routes):
+        yield

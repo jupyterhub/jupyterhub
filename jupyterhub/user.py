@@ -2,9 +2,10 @@
 # Distributed under the terms of the Modified BSD License.
 import asyncio
 import json
+import secrets
 import warnings
 from collections import defaultdict
-from urllib.parse import quote, urlparse, urlunparse
+from urllib.parse import urlparse, urlunparse
 
 from sqlalchemy import inspect
 from tornado import web
@@ -16,12 +17,15 @@ from ._version import __version__, _check_version
 from .crypto import CryptKeeper, EncryptionUnavailable, InvalidToken, decrypt, encrypt
 from .metrics import RUNNING_SERVERS, TOTAL_USERS
 from .objects import Server
-from .spawner import LocalProcessSpawner
+from .scopes import Scope
+from .slugs import is_valid_display_name, is_valid_safe_slug
+from .spawner import LocalProcessSpawner, SpawnException
 from .utils import (
     AnyTimeoutError,
     _strict_dns_safe,
     make_ssl_context,
     maybe_future,
+    safe_log,
     subdomain_hook_legacy,
     url_escape_path,
     url_path_join,
@@ -239,7 +243,7 @@ class User:
 
         # ensure default spawner exists in the database
         if '' not in self.orm_user.orm_spawners:
-            self._new_orm_spawner('')
+            self._new_orm_spawner('', '')
 
     @property
     def authenticator(self):
@@ -252,17 +256,44 @@ class User:
     def get_spawner(self, server_name="", replace_failed=False):
         """Get a spawner by name
 
+        orm_spawner must already exist
+
         replace_failed governs whether a failed spawner should be replaced
         or returned (default: returned).
 
         .. versionadded:: 2.2
         """
+        # This should throw an exception if the orm_spawner doesn't exist
         spawner = self.spawners[server_name]
         if replace_failed and spawner._failed:
             self.log.debug(f"Discarding failed spawner {spawner._log_name}")
             # remove failed spawner, create a new one
             self.spawners.pop(server_name)
-            spawner = self.spawners[server_name]
+            spawner = self._new_spawner(server_name)
+        return spawner
+
+    def get_or_create_spawner(self, server_name, display_name, replace_failed=False):
+        """Get a spawner, or create a new spawner if it doesn't exist
+
+        Since this may create a new spawner all parameters needed to create it
+        must be passed to this method.
+
+        .. versionadded:: 6.0
+        """
+        if self.orm_spawners.get(server_name):
+            return self.get_spawner(server_name, replace_failed)
+
+        if server_name and not is_valid_safe_slug(server_name):
+            raise ValueError(f"Invalid server_name: {safe_log(server_name)}")
+        if display_name:
+            if not is_valid_display_name(display_name):
+                raise ValueError(f"Invalid display_name: {safe_log(display_name)}")
+        else:
+            display_name = server_name
+
+        self._new_orm_spawner(server_name, display_name)
+        spawner = self._new_spawner(server_name)
+        self.spawners[server_name] = spawner
         return spawner
 
     def sync_groups(self, group_names):
@@ -482,9 +513,17 @@ class User:
                 # otherwise, yield low-level ORM object (server is not active)
                 yield orm_spawner
 
-    def _new_orm_spawner(self, server_name):
+    def _new_orm_spawner(self, server_name, server_displayname):
         """Create the low-level orm Spawner object"""
-        orm_spawner = orm.Spawner(name=server_name)
+
+        self.log.debug(
+            "Creating orm_spawner for new server %s:%s (%s)",
+            self.name,
+            server_name,
+            server_displayname,
+        )
+
+        orm_spawner = orm.Spawner(name=server_name, display_name=server_displayname)
         self.db.add(orm_spawner)
         orm_spawner.user = self.orm_user
         self.db.commit()
@@ -492,14 +531,32 @@ class User:
         return orm_spawner
 
     def _new_spawner(self, server_name, spawner_class=None, **kwargs):
-        """Create a new spawner"""
+        """Create a new spawner for an existing orm_spawner"""
         if spawner_class is None:
             spawner_class = self.spawner_class
-        self.log.debug("Creating %s for %s:%s", spawner_class, self.name, server_name)
 
+        # If the spawner exists in the DB then allow invalid names since this
+        # must've been created by an older version of JupyterHub
         orm_spawner = self.orm_spawners.get(server_name)
-        if orm_spawner is None:
-            orm_spawner = self._new_orm_spawner(server_name)
+        if not orm_spawner:
+            raise ValueError(f"orm_spawner not found for {server_name}")
+
+        if server_name and not is_valid_safe_slug(server_name):
+            self.log.warning(
+                "JupyterHub 6 has new restrictions on servernames. See "
+                "https://jupyterhub.readthedocs.io/en/6.0.0/howto/upgrading-v6.html "
+                "for advice on migrating named servers (%s)",
+                server_name,
+            )
+        server_displayname = orm_spawner.display_name
+        self.log.debug(
+            "Creating %s for existing server %s:%s (%s)",
+            spawner_class,
+            self.name,
+            server_name,
+            server_displayname,
+        )
+
         if server_name == '' and self.state:
             # migrate user.state to spawner.state
             orm_spawner.state = self.state
@@ -507,9 +564,10 @@ class User:
 
         # use fully quoted name for client_id because it will be used in cookie-name
         # self.escaped_name may contain @ which is legal in URLs but not cookie keys
-        client_id = f'jupyterhub-user-{quote(self.name)}'
-        if server_name:
-            client_id = f'{client_id}-{quote(server_name)}'
+        if orm_spawner.oauth_client:
+            client_id = orm_spawner.oauth_client.identifier
+        else:
+            client_id = f"jupyterhub-user-{secrets.token_urlsafe(16)}"
 
         trusted_alt_names = []
         trusted_alt_names.extend(self.settings.get('trusted_alt_names', []))
@@ -560,12 +618,31 @@ class User:
         # update with kwargs. Mainly for testing.
         spawn_kwargs.update(kwargs)
         spawner = spawner_class(**spawn_kwargs)
+        # ensure oauth client exists
+        oauth_client = orm_spawner.oauth_client
+        if oauth_client is None:
+            # register new oauth client
+            # this will be a partial record until the server has started,
+            # but the client id is permanent.
+            oauth_client = orm.OAuthClient(
+                identifier=client_id,
+                secret="",
+                allowed_scopes=[],
+            )
+            orm_spawner.oauth_client = oauth_client
+            self.db.add(oauth_client)
+            self.db.commit()
+
+        # load state
         spawner.load_state(orm_spawner.state or {})
         return spawner
 
     # singleton property, self.spawner maps onto spawner with empty server_name
     @property
     def spawner(self):
+        # ensure default spawner exists in the database
+        if '' not in self.orm_user.orm_spawners:
+            self._new_orm_spawner('', '')
         return self.spawners['']
 
     @spawner.setter
@@ -770,7 +847,7 @@ class User:
             # nothing we can do here but fail
             raise web.HTTPError(400, f"{self.name}'s authentication has expired")
 
-    async def spawn(self, server_name='', options=None, handler=None):
+    async def spawn(self, server_name='', display_name='', options=None, handler=None):
         """Start the user's spawner
 
         depending from the value of JupyterHub.allow_named_servers
@@ -795,7 +872,9 @@ class User:
         note = f"Server at {base_url}"
         db.commit()
 
-        spawner = self.get_spawner(server_name, replace_failed=True)
+        spawner = self.get_or_create_spawner(
+            server_name, display_name, replace_failed=True
+        )
         spawner.server = server = Server(orm_server=orm_server)
         assert spawner.orm_spawner.server is orm_server
 
@@ -815,7 +894,7 @@ class User:
         }
         # ensure activity scope is requested, since activity doesn't work without
         activity_scope = "users:activity!user"
-        if not {activity_scope, "users:activity", "inherit"}.intersection(
+        if not {activity_scope, "users:activity", Scope.inherit}.intersection(
             requested_scopes
         ):
             self.log.warning(
@@ -824,7 +903,7 @@ class User:
             requested_scopes |= {activity_scope}
 
         have_scopes = roles.roles_to_scopes(roles.get_roles_for(self.orm_user))
-        have_scopes |= {"inherit"}
+        have_scopes |= Scope.ALWAYS_SCOPES
         jupyterhub_client = (
             db.query(orm.OAuthClient)
             .filter_by(
@@ -874,6 +953,8 @@ class User:
         oauth_provider = self.settings.get('oauth_provider')
         if oauth_provider:
             allowed_scopes = await spawner._get_oauth_client_allowed_scopes()
+            # this client already exists, but will be updated in-place
+            # to set client_secret, scopes, etc.
             oauth_client = oauth_provider.add_client(
                 client_id,
                 api_token,
@@ -881,7 +962,6 @@ class User:
                 allowed_scopes=allowed_scopes,
                 description=f"Server at {url_path_join(self.base_url, server_name, '/')}",
             )
-            spawner.orm_spawner.oauth_client = oauth_client
         db.commit()
 
         # trigger pre-spawn hook on authenticator
@@ -1001,12 +1081,17 @@ class User:
                     f"\n{start_timeout_message}"
                 )
                 e.reason = 'timeout'
-                self.settings['statsd'].incr('spawner.failure.timeout')
+            elif isinstance(e, SpawnException):
+                self.log.error(f"Not starting {self.name}'s server {spawner.name}: {e}")
+            elif isinstance(e, web.HTTPError):
+                # avoid logging noisy traceback on HTTPError,
+                # since this should be informative and will be relayed to the user
+                self.log.error(f"Error starting {self.name}'s server: {e}")
+                e.reason = 'error'
             else:
                 self.log.exception(
                     f"Unhandled error starting {self.name}'s server: {e}"
                 )
-                self.settings['statsd'].incr('spawner.failure.error')
                 e.reason = 'error'
             try:
                 await self.stop(spawner.name)
@@ -1057,13 +1142,11 @@ class User:
                     f"\n{http_timeout_message}"
                 )
                 e.reason = 'timeout'
-                self.settings['statsd'].incr('spawner.failure.http_timeout')
             else:
                 e.reason = 'error'
                 self.log.exception(
                     f"Unhandled error waiting for {self.name}'s server to show up at {server.url}: {e}"
                 )
-                self.settings['statsd'].incr('spawner.failure.http_error')
             try:
                 await self.stop(spawner.name)
             except Exception:
@@ -1108,18 +1191,37 @@ class User:
             )
             # remove server entry from db
             spawner.server = None
+
+            # clear any codes & api tokens issued by the oauth client.
+            # we used to do this by deleting the OAuthClient altogether,
+            # but this way ensures the client object exists even when it's not running
+            oauth_client = spawner.orm_spawner.oauth_client
+            deleted = (
+                self.db.query(orm.OAuthCode)
+                .filter_by(
+                    client=oauth_client,
+                )
+                .delete()
+            )
+            self.log.debug(
+                "Deleted %i oauth codes for %s", deleted, oauth_client.identifier
+            )
+            deleted = (
+                self.db.query(orm.APIToken)
+                .filter_by(
+                    oauth_client=oauth_client,
+                )
+                .delete()
+            )
+            self.log.debug(
+                "Deleted %i oauth tokens for %s", deleted, oauth_client.identifier
+            )
             if not spawner.will_resume:
                 # find and remove the API token and oauth client if the spawner isn't
                 # going to re-use it next time
                 orm_token = orm.APIToken.find(self.db, api_token)
                 if orm_token:
                     self.db.delete(orm_token)
-                # remove oauth client as well
-                for oauth_client in self.db.query(orm.OAuthClient).filter_by(
-                    identifier=spawner.oauth_client_id,
-                ):
-                    self.log.debug("Deleting oauth client %s", oauth_client.identifier)
-                    self.db.delete(oauth_client)
             self.db.commit()
             self.log.debug("Finished stopping %s", spawner._log_name)
             RUNNING_SERVERS.dec()

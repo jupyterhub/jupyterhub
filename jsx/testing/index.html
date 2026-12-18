@@ -5,8 +5,21 @@
     <title>JupyterHub</title>
     <meta http-equiv="X-UA-Compatible" content="chrome=1" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="static/css/style.min.css" />
   </head>
   <body>
+    <nav class="navbar navbar-expand-sm bg-body-tertiary mb-4">
+      <span id="jupyterhub-logo" class="navbar-brand">
+        <a href="#">
+          <img
+            src="static/images/jupyterhub-80.png"
+            alt="JupyterHub logo"
+            class="jpy-logo"
+            title="Home"
+          />
+        </a>
+      </span>
+    </nav>
     <div id="react-admin-hook">
       <script id="jupyterhub-admin-config">
         window.api_page_limit = parseInt("50");

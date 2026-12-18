@@ -112,15 +112,51 @@ class MySpawner(Spawner):
         return url
 ```
 
+(spawn-errors)=
+
 #### Exception handling
 
-When `Spawner.start` raises an Exception, a message can be passed on to the user via the exception using a `.jupyterhub_html_message` or `.jupyterhub_message` attribute.
+```{versionadded} 6.0
+SpawnException is new in JupyterHub 6.0.
+You can get most of the same behavior prior to 6.0 by raising an {py:class}`~tornado.web.HTTPError`
+explicitly, rather than arbitrary unhandled errors.
+```
 
-When the Exception has a `.jupyterhub_html_message` attribute, it will be rendered as HTML to the user.
+Spawn methods or hooks can raise a {class}`.SpawnException` for expected failures.
+SpawnException allows separately specifying:
 
+- `message` - the message to be shown to the user
+- `reason` - a label used in prometheus metrics to categorize spawn failures.
+  Should be short and have a limited number of unique values (such as 'timeout').
+- `message_html` - an HTML-formatted message, shown on HTML pages (e.g. the spawn error page).
+  Should have the same content as `message`, but may contain e.g. formatted links for follow-up.
+- `log_message` - a message used in logs (not shown to users)
+
+When `Spawner.start` raises an {py:class}`~tornado.web.HTTPError`, a special message can be passed on to the user via the exception using a `.jupyterhub_html_message` and/or `.jupyterhub_message` attribute.
+If `.jupyterhub_message` is set, the default `message` will be logged, but not shown to the user.
+
+When the Exception has a `.jupyterhub_html_message` attribute, it will be rendered as HTML on user-facing pages.
 Alternatively `.jupyterhub_message` is rendered as unformatted text.
 
-If both attributes are not present, the Exception will be shown to the user as unformatted text.
+If both attributes are not present, an HTTPError's `message` is shown to the user.
+For other unhandled errors, a default "Internal Server Error" message will be given.
+
+Raising an HTTPError and setting `.jupyterhub_message` and `.jupyterhub_html_message` will generally be equivalent to raising a SpawnException:
+
+```python
+from tornado.web import HTTPError
+e = web.HTTPError(400, "log message")
+e.jupyterhub_message = "user message"
+e.jupyterhub_html_message = "<b>user message!</b>"
+raise e
+```
+
+will behave the same as:
+
+```python
+from jupyterhub.spawner import SpawnException
+raise SpawnException("user message", reason="event", message_html="<b>user message!</b>", log_message="log_message", status_code=400)
+```
 
 ### Spawner.poll
 
@@ -325,17 +361,28 @@ hub:
 
 In addition to going through the options form, `user_options` may be set directly, via the REST API.
 The body of a POST request to spawn a server may be a JSON dictionary,
-which will be used to set `user_options` directly.
+in which case the `user_options` field will be used to set `user_options` directly.
 When used this way, neither `options_form` nor `options_from_form` are involved,
 `user_options` is set directly, and only `apply_user_options` is called.
 
-```
-POST /hub/api/users/servers/:name
+```json
+// POST /hub/api/users/servers/:name
 {
-  "option": 5,
-  "bool": True,
-  "string": "value"
+  "display_name": "Optional Display Name",
+  "user_options": {
+    "option": 5,
+    "bool": true,
+    "string": "value"
+  }
 }
+```
+
+_`display_name` is optional_.
+
+```{versionchanged} 6.0
+JupyterHub 6.0 moves user options under the `user_options` key in the JSON body.
+Prior to JupyterHub 6.0, the whole JSON body was passed.
+For backward compatibility, JupyterHub 6 will still pass the full body as `user_options` if neither `user_options` nor `display_name` key is specified, but this behavior is deprecated.
 ```
 
 ## Writing a custom spawner

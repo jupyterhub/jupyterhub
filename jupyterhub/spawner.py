@@ -14,6 +14,7 @@ import sys
 import warnings
 from contextlib import aclosing
 from inspect import isawaitable, signature
+from pathlib import Path
 from subprocess import Popen
 from tempfile import mkdtemp
 from textwrap import dedent
@@ -41,6 +42,7 @@ from traitlets.config import LoggingConfigurable
 from . import orm
 from .objects import Server
 from .roles import roles_to_scopes
+from .scopes import Scope
 from .traitlets import ByteSpecification, Callable, Command
 from .utils import (
     AnyTimeoutError,
@@ -75,6 +77,77 @@ def _quote_safe(s):
         return repr(s)
 
 
+class SpawnException(web.HTTPError):
+    """
+    An exception to raise when a policy failure prevents a spawn.
+
+    This is meant to help logging and metrics distinguish spawns that
+    should have been rejected due to policy failures, e.g. invalid launch parameters,
+    from spawns that error due to unexpected system errors that indicate possible
+    JupyterHub stability problems.
+
+    If a SpawnException is raised during spawn (including spawn hooks),
+    no traceback should be logged and the `status` shall be 'failure'.
+    The 'reason' label will be populated from the required reason keyword argument.
+
+
+    Args:
+        message (str, required):
+            The message that will be logged and returned to the user.
+        reason (str, required, keyword-only):
+            A short 'reason' label to categorize the failure.
+            This will be in the `reason` field for the spawn failure in metrics.
+            This must be a called with a named argument, e.g. `SpawnException("invalid image", reason="image")` and not `SpawnException("invalid image", "image")`
+        log_message (str, keyword-only):
+            The message which will be logged (not shown to the user),
+            if you want to log more detail than you show to the user.
+            Default: use message.
+        message_html (str, keyword-only):
+            An HTML-formatted message, for use in UI.
+            This allows you to display things like links in error message.
+            Default: use message, formatted as plain text
+            (will be escaped before displaying as HTML).
+        status_code (int, keyword-only):
+            HTTP status code that should be set for the error.
+            Default: 400.
+
+    Examples:
+
+    >>> raise SpawnException("invalid image", reason="image")
+    >>> raise SpawnException(
+            "Server is full",
+            reason="capacity",
+            message_html=f'Server is full. See <a href="{status_url}">status page</a> for more information',
+            status_code=503,
+        )
+
+    .. versionadded: 6.0
+    """
+
+    reason = ""
+    status_code = 400
+    message = ""
+    message_html = ""
+    log_message = ""
+
+    def __init__(
+        self, message, *, reason, log_message="", message_html="", status_code=400
+    ):
+        self.message = message
+        self.reason = reason
+        self.log_message = log_message or message
+        self.message_html = message_html
+        self.status_code = status_code
+        super().__init__(status_code, message, reason=reason)
+
+    # HTTPError interface
+    def get_message(self):
+        return self.log_message
+
+    def __str__(self):
+        return f"{self.status_code} {self.__class__.__name__}(reason={self.reason}): {self.log_message}"
+
+
 class Spawner(LoggingConfigurable):
     """Base class for spawning single-user notebook servers.
 
@@ -97,6 +170,7 @@ class Spawner(LoggingConfigurable):
     _stop_pending = False
     _proxy_pending = False
     _check_pending = False
+    _rename_pending = False
     _waiting_for_response = False
     _jupyterhub_version = None
     _spawn_future = None
@@ -139,6 +213,8 @@ class Spawner(LoggingConfigurable):
             return 'stop'
         elif self._check_pending:
             return 'check'
+        elif self._rename_pending:
+            return 'rename'
         return None
 
     @property
@@ -269,6 +345,12 @@ class Spawner(LoggingConfigurable):
     def name(self):
         if self.orm_spawner:
             return self.orm_spawner.name
+        return ''
+
+    @property
+    def display_name(self):
+        if self.orm_spawner:
+            return self.orm_spawner.display_name
         return ''
 
     internal_ssl = Bool(False)
@@ -426,8 +508,9 @@ class Spawner(LoggingConfigurable):
                     raise ValueError(f"No such role(s): {', '.join(missing_roles)}")
                 scopes.extend(roles_to_scopes(roles))
 
-        # always add access scope
+        # always add access scope, openid
         scopes.append(f"access:servers!server={self.user.name}/{self.name}")
+        scopes.append(Scope.openid)
         return sorted(set(scopes))
 
     server_token_scopes = Union(
@@ -1299,6 +1382,7 @@ class Spawner(LoggingConfigurable):
         # the public URLs of this server and the Hub
         env["JUPYTERHUB_PUBLIC_URL"] = self.public_url
         env["JUPYTERHUB_PUBLIC_HUB_URL"] = self.public_hub_url
+        env["JUPYTERHUB_PUBLIC_BASE_URL"] = self.public_hub_url[:-4]
 
         # Put in limit and guarantee info if they exist.
         # Note that this is for use by the humans / notebook extensions in the
@@ -1594,6 +1678,17 @@ class Spawner(LoggingConfigurable):
         """
         yield {"progress": 50, "message": "Spawning server..."}
 
+    async def rename(self, old_name, new_name):
+        """
+        Called when an existing server's name is about to be changed.
+
+        Override in subclasses if any state needs to be changed based on the server's name.
+
+        If an error is raised here, it is propagated to the user and rename is prevented.
+
+        .. versionadded:: 6.0
+        """
+
     async def start(self):
         """Start the single-user server
 
@@ -1813,11 +1908,35 @@ def set_user_setuid(username, chdir=True):
         Also try to chdir to the user's home directory.
         """
         os.setgid(gid)
+        # set supplemental groups, which doesn't always succeed.
+        # if it fails, make sure we don't inherit any group membership.
         try:
             os.setgroups(gids)
+            groups_ok = True
         except Exception as e:
-            print(f'Failed to set groups {e}', file=sys.stderr)
+            print(f'Failed to set groups: {e}', file=sys.stderr)
+            groups_ok = False
+            # Setting groups failed, clear supplemental group list to ensure we don't inherit groups.
+            # This might fail is syscall is rejected altogether.
+            try:
+                os.setgroups([])
+            except Exception as e:
+                print(f'Failed to clear groups: {e}', file=sys.stderr)
+
         os.setuid(uid)
+
+        if not groups_ok:
+            # if setting groups failed, verify group membership.
+            # only verify that we don't have any groups we shouldn't.
+            # must be checked after setuid.
+            current_groups = set(os.getgroups())
+            extra_groups = current_groups.difference(gids)
+            if extra_groups:
+                # preexec_fn swallows the raised exception message so print it
+                print(
+                    f'Failed to drop groups: {extra_groups}, aborting', file=sys.stderr
+                )
+                raise PermissionError(f"Failed to drop groups: {extra_groups}")
 
         # start in the user's home dir
         if chdir:
@@ -2004,10 +2123,24 @@ class LocalProcessSpawner(Spawner):
         home = user.pw_dir
 
         # Create dir for user's certs wherever we're starting
-        hub_dir = f"{home}/.jupyterhub"
-        out_dir = f"{hub_dir}/jupyterhub-certs"
-        shutil.rmtree(out_dir, ignore_errors=True)
-        os.makedirs(out_dir, 0o700, exist_ok=True)
+        home = Path(home)
+        hub_dir = home / ".jupyterhub"
+        if hub_dir.exists():
+            # validate that hub_dir is owned by the user
+            hub_dir_resolved = hub_dir.resolve()
+            owner = hub_dir.lstat().st_uid
+            if owner != uid:
+                raise ValueError(
+                    f"{hub_dir} ({hub_dir_resolved}) is owned by {owner}, not {uid}"
+                )
+        # always recreate the certs directory from scratch
+        out_dir = hub_dir / "jupyterhub-certs"
+        if out_dir.is_symlink():
+            out_dir.unlink()
+        elif out_dir.exists():
+            # this will raise if it is anything but a directory
+            shutil.rmtree(out_dir)
+        out_dir.mkdir(mode=0o700, parents=True)
 
         # Move certs to users dir
         shutil.move(paths['keyfile'], out_dir)
@@ -2020,7 +2153,7 @@ class LocalProcessSpawner(Spawner):
 
         # Set cert ownership to user
         for f in [hub_dir, out_dir, key, cert, ca]:
-            shutil.chown(f, user=uid, group=gid)
+            os.chown(str(f), uid=uid, gid=gid, follow_symlinks=False)
 
         return {"keyfile": key, "certfile": cert, "cafile": ca}
 

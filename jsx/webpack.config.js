@@ -63,7 +63,7 @@ module.exports = {
       });
       // get single user_data
       forEachApiPrefix((prefix) => {
-        app.get(`${prefix}/users/*`, (req, res) => {
+        app.get(`${prefix}/users/*name`, (req, res) => {
           const username = req.path.split("/").pop();
           const user = (user_json.items || []).find(
             (item) => item.name === username,
@@ -83,14 +83,14 @@ module.exports = {
       });
       // add users to group
       forEachApiPrefix((prefix) => {
-        app.post(`${prefix}/groups/*/users`, (req, res) => {
+        app.post(`${prefix}/groups/*name/users`, (req, res) => {
           console.log(req.url, req.body);
           res.status(200).end();
         });
       });
       // remove users from group
       forEachApiPrefix((prefix) => {
-        app.delete(`${prefix}/groups/*`, (req, res) => {
+        app.delete(`${prefix}/groups/*name`, (req, res) => {
           console.log(req.url, req.body);
           res.status(200).end();
         });
@@ -111,25 +111,25 @@ module.exports = {
       });
       // start user server
       forEachApiPrefix((prefix) => {
-        app.post(`${prefix}/users/*/server`, (req, res) => {
+        app.post(`${prefix}/users/*name/server`, (req, res) => {
           console.log(req.url, req.body);
           res.status(200).end();
         });
       });
       // stop user server
       forEachApiPrefix((prefix) => {
-        app.delete(`${prefix}/users/*/server`, (req, res) => {
+        app.delete(`${prefix}/users/*name/server`, (req, res) => {
           console.log(req.url, req.body);
           res.status(200).end();
         });
       });
       // start/stop named user servers
       forEachApiPrefix((prefix) => {
-        app.post(`${prefix}/users/*/servers/*`, (req, res) => {
+        app.post(`${prefix}/users/*name/servers/*servername`, (req, res) => {
           console.log(req.url, req.body);
           res.status(200).end();
         });
-        app.delete(`${prefix}/users/*/servers/*`, (req, res) => {
+        app.delete(`${prefix}/users/*name/servers/*servername`, (req, res) => {
           console.log(req.url, req.body);
           res.status(200).end();
         });

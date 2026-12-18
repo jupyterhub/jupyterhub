@@ -30,7 +30,6 @@ Other components
 import asyncio
 import os
 import sys
-from concurrent.futures import ThreadPoolExecutor
 from tempfile import NamedTemporaryFile
 from unittest import mock
 from urllib.parse import urlparse
@@ -38,12 +37,12 @@ from urllib.parse import urlparse
 from pamela import PAMError
 from sqlalchemy import event
 from tornado.httputil import url_concat
-from traitlets import Bool, Dict, Unicode, default
+from traitlets import Bool, Dict, Integer, Unicode, default
 
 from .. import metrics, orm, roles
 from ..app import JupyterHub
 from ..auth import PAMAuthenticator
-from ..spawner import SimpleLocalProcessSpawner
+from ..spawner import SimpleLocalProcessSpawner, SpawnException
 from ..utils import random_port, url_path_join, utcnow
 from .utils import AsyncSession, public_url, ssl_setup
 
@@ -145,6 +144,19 @@ class BadSpawner(MockSpawner):
         raise RuntimeError("I don't work!")
 
 
+class CustomBadSpawner(MockSpawner):
+    """Spawner that fails immediately"""
+
+    status_code = Integer(418, config=True)
+    message = Unicode("custom message", config=True)
+    reason = Unicode("custom reason", config=True)
+
+    def start(self):
+        raise SpawnException(
+            self.message, reason=self.reason, status_code=self.status_code
+        )
+
+
 class SlowBadSpawner(MockSpawner):
     """Spawner that fails after a short delay"""
 
@@ -168,20 +180,29 @@ class FormSpawner(MockSpawner):
     """A spawner that has an options form defined"""
 
     energy = Unicode(help="field that is set as an environment variable for testing")
+    my_display_name = Unicode(
+        help="field that will clashes with a jupyterhub query parameter"
+    )
+    opt_foo = Unicode(help="field that will overlap with a jupyterhub query parameter")
 
     # Only one of the form fields is used in browser UI tests
     options_form = """
         <input aria-label="energy" name="energy" type="text" value=""/>
     """
 
-    apply_user_options = {"energy": "energy"}
+    apply_user_options = {
+        "energy": "energy",
+        "display_name": "my_display_name",
+        "opt-foo": "opt_foo",
+    }
 
     def options_from_form(self, form_data):
         options = {'notspecified': 5}
         if 'bounds' in form_data:
             options['bounds'] = [int(i) for i in form_data['bounds']]
-        if 'energy' in form_data:
-            options['energy'] = form_data['energy'][0]
+        for field in ['energy', 'display_name', 'opt-foo']:
+            if field in form_data:
+                options[field] = form_data[field][0]
         if 'hello_file' in form_data:
             options['hello'] = form_data['hello_file'][0]
 
@@ -264,6 +285,7 @@ class MockHub(JupyterHub):
     external_certs = Dict()
 
     def __init__(self, *args, **kwargs):
+        self.socket = kwargs.get('unix_socket', False)
         if 'internal_certs_location' in kwargs:
             cert_location = kwargs['internal_certs_location']
             kwargs['external_certs'] = ssl_setup(cert_location, 'hub-ca')
@@ -284,6 +306,8 @@ class MockHub(JupyterHub):
 
     @default('bind_url')
     def _default_bind_url(self):
+        if self.socket:
+            return f"http+unix://{self.socket}"
         if self.subdomain_host:
             port = urlparse(self.subdomain_host).port
         else:
@@ -387,22 +411,14 @@ class MockHub(JupyterHub):
 
     _stop_called = False
 
-    def stop(self):
+    async def stop(self):
         if self._stop_called:
             return
         self._stop_called = True
         # run cleanup in a background thread
         # to avoid multiple eventloops in the same thread errors from asyncio
 
-        def cleanup():
-            loop = asyncio.new_event_loop()
-            loop.run_until_complete(self.cleanup())
-            loop.close()
-
-        with ThreadPoolExecutor(1) as pool:
-            f = pool.submit(cleanup)
-            # wait for cleanup to finish
-            f.result()
+        await self.cleanup()
 
         # prevent redundant atexit from running
         self._atexit_ran = True

@@ -21,15 +21,6 @@ pytestmark = pytest.mark.ssl(pytest.mark.db)
 
 
 @pytest.fixture
-def named_servers(app):
-    with mock.patch.dict(
-        app.tornado_settings,
-        {'allow_named_servers': True, 'named_server_limit_per_user': 2},
-    ):
-        yield
-
-
-@pytest.fixture
 def named_servers_with_callable_limit(app):
     def named_server_limit_per_user_fn(handler):
         """Limit number of named servers to `2` for non-admin users. No limit for admin users."""
@@ -57,6 +48,14 @@ def default_server_name(app, named_servers):
         yield server_name
     finally:
         app.default_server_name = ''
+
+
+@pytest.fixture
+def disable_invalid_named_server_start(app, named_servers):
+    with mock.patch.dict(
+        app.tornado_settings, {"allow_invalid_named_server_start": False}
+    ):
+        yield
 
 
 async def test_default_server(app, named_servers):
@@ -88,6 +87,7 @@ async def test_default_server(app, named_servers):
                 '': {
                     'full_name': f"{username}/",
                     'name': '',
+                    'display_name': '',
                     'started': TIMESTAMP,
                     'last_activity': TIMESTAMP,
                     'url': user.url,
@@ -119,16 +119,33 @@ async def test_default_server(app, named_servers):
 
 
 @pytest.mark.parametrize(
-    'servername,escapedname,caller_escape',
+    'servername,displayname,escapedname,caller_escape,start_only',
     [
-        ('trevor', 'trevor', False),
-        ('$p~c|a! ch@rs', '%24p~c%7Ca%21%20ch@rs', False),
-        ('$p~c|a! ch@rs', '%24p~c%7Ca%21%20ch@rs', True),
-        ('hash#?question', 'hash%23%3Fquestion', True),
+        # Servers with a non-compliant name can be started but not created
+        ('$p~c|a! ch@rs', '', '%24p~c%7Ca%21%20ch@rs', True, True),
+        ('hash#?question', '', 'hash%23%3Fquestion', True, True),
+        # New servers can have an optional displayname, defaults to servername
+        ('trevor', None, 'trevor', False, False),
+        ('trevor', 'My name is Trevor', 'trevor', False, False),
+        # Valid server names are alphanumeric, or alphanumeric-HASH8
+        (
+            'server1',
+            "e_êẹèêéøßæṣ-",
+            "server1",
+            False,
+            False,
+        ),
+        (
+            'server-abcdef12',
+            "e_êẹèêéøßæṣ-",
+            "server-abcdef12",
+            False,
+            False,
+        ),
     ],
 )
-async def test_create_named_server(
-    app, named_servers, servername, escapedname, caller_escape
+async def test_create_or_start_named_server(
+    app, named_servers, servername, displayname, escapedname, caller_escape, start_only
 ):
     username = 'walnut'
     user = add_user(app.db, app, name=username)
@@ -138,8 +155,20 @@ async def test_create_named_server(
     if caller_escape:
         request_servername = url_escape_path(servername)
 
+    # servername is invalid for creating a new server, but valid for
+    # starting existing servers
+    if start_only:
+        user._new_orm_spawner(servername, displayname)
+
+    kwargs = {}
+    user_options = {}
+    expected_displayname = servername
+    if displayname is not None:
+        expected_displayname = displayname
+        kwargs["json"] = {"display_name": displayname}
+
     r = await api_request(
-        app, 'users', username, 'servers', request_servername, method='post'
+        app, 'users', username, 'servers', request_servername, method='post', **kwargs
     )
     r.raise_for_status()
     assert r.status_code == 201
@@ -185,7 +214,8 @@ async def test_create_named_server(
             'servers': {
                 servername: {
                     'full_name': f"{username}/{servername}",
-                    'name': name,
+                    'name': servername,
+                    'display_name': expected_displayname,
                     'started': TIMESTAMP,
                     'last_activity': TIMESTAMP,
                     'url': url_path_join(user.url, escapedname, '/'),
@@ -194,23 +224,24 @@ async def test_create_named_server(
                     'stopped': False,
                     'progress_url': f'PREFIX/hub/api/users/{username}/servers/{escapedname}/progress',
                     'state': {'pid': 0},
-                    'user_options': {},
-                    'full_url': user.public_url(name) or None,
+                    'user_options': user_options,
+                    'full_url': user.public_url(servername) or None,
                     'full_progress_url': full_progress_url,
                 }
-                for name in [servername]
             },
         }
     )
 
 
-async def test_create_invalid_named_server(app, named_servers):
+@pytest.mark.parametrize(
+    "servername", ["a$/b", "$p~c|a! ch@rs", "hash#?question", "server--abc-def"]
+)
+async def test_create_invalid_named_server(app, named_servers, servername):
     username = 'walnut'
     user = add_user(app.db, app, name=username)
     # assert user.allow_named_servers == True
     cookies = await app.login_user(username)
-    server_name = "a$/b"
-    request_servername = 'a%24%2fb'
+    request_servername = url_escape_path(servername)
 
     r = await api_request(
         app, 'users', username, 'servers', request_servername, method='post'
@@ -220,22 +251,57 @@ async def test_create_invalid_named_server(app, named_servers):
         r.raise_for_status()
     assert exc.value.response.json() == {
         'status': 400,
-        'message': "Invalid server_name (may not contain '/'): a$/b",
+        'message': f"Invalid server_name: '{servername}'",
     }
 
 
-async def test_delete_named_server(app, named_servers):
+async def test_start_invalid_named_server_disabled(
+    app, disable_invalid_named_server_start
+):
     username = 'donaar'
     user = add_user(app.db, app, name=username)
     assert user.allow_named_servers
     cookies = await app.login_user(username)
-    servername = 'splugoth'
-    r = await api_request(app, 'users', username, 'servers', servername, method='post')
+    servername = "<!\n>"
+    escapedname = "%3C!%0A%3E"
+    expected_log_servername = "'<!\\n>'"
+
+    user._new_orm_spawner(servername, servername)
+
+    r = await api_request(app, "users", username, "servers", escapedname, method="post")
+    with pytest.raises(HTTPError) as exc:
+        r.raise_for_status()
+    assert exc.value.response.json() == {
+        "status": 400,
+        "message": f"Starting invalid server_name {expected_log_servername} is disabled, contact your administrator",
+    }
+
+
+@pytest.mark.parametrize(
+    "servername,escapedname,start_only",
+    [
+        ("splugoth", "splugoth", False),
+        # Servers with a non-compliant name can be started/deleted but not created
+        ("$p~c|a! ch@rs", "%24p~c%7Ca%21%20ch@rs", True),
+    ],
+)
+async def test_delete_named_server(
+    app, named_servers, servername, escapedname, start_only
+):
+    username = 'donaar'
+    user = add_user(app.db, app, name=username)
+    assert user.allow_named_servers
+    cookies = await app.login_user(username)
+
+    if start_only:
+        user._new_orm_spawner(servername, servername)
+
+    r = await api_request(app, 'users', username, 'servers', escapedname, method='post')
     r.raise_for_status()
     assert r.status_code == 201
 
     r = await api_request(
-        app, 'users', username, 'servers', servername, method='delete'
+        app, 'users', username, 'servers', escapedname, method='delete'
     )
     r.raise_for_status()
     assert r.status_code == 204
@@ -417,7 +483,60 @@ async def test_named_server_spawn_form(app, username, named_servers):
         assert next_url in path_history
     assert server_name in user.spawners
     spawner = user.spawners[server_name]
-    spawner.user_options == {'energy': '938MeV', 'bounds': [-10, 10], 'notspecified': 5}
+    assert spawner.user_options == {
+        'energy': '938MeV',
+        'bounds': [-10, 10],
+        'notspecified': 5,
+    }
+
+
+@pytest.mark.parametrize(
+    "query, expected",
+    [
+        # Old style of passing spawn parameters in a GET
+        ("energy=abc", {"energy": "abc"}),
+        ("energy=abc&display_name=a+b", {"energy": "abc"}),
+        # Mix of old and new style
+        ("energy=abc&opt-foo=bar", {}),
+        ("energy=abc&opt-opt-foo=bar", {"opt-foo": "bar"}),
+        (
+            "energy=abc&opt-energy=def&opt-opt-foo=bar",
+            {"energy": "def", "opt-foo": "bar"},
+        ),
+        # New style
+        (
+            "opt-energy=abc&opt-display_name=a+b&opt-opt-foo=bar",
+            {"energy": "abc", "display_name": "a b", "opt-foo": "bar"},
+        ),
+    ],
+)
+async def test_named_server_spawn_with_opts(
+    app, username, named_servers, query, expected
+):
+    server_name = "myserver"
+    base_url = public_url(app)
+    cookies = await app.login_user(username)
+    user = app.users[username]
+    # "notspecified" is always added by FormSpawner.options_from_form
+    expected.update({"notspecified": 5})
+    with mock.patch.dict(app.users.settings, {'spawner_class': FormSpawner}):
+        r = await get_page(
+            f'spawn/{username}/{server_name}?{query}', app, cookies=cookies
+        )
+        r.raise_for_status()
+        count = 0
+        while "spawn-pending" in r.url:
+            if count > 10:
+                raise TimeoutError("Server failed to spawn after 10s")
+            await asyncio.sleep(1)
+            count += 1
+            r = await async_requests.get(r.url, cookies=cookies)
+            r.raise_for_status()
+        assert r.url.split("?")[0].endswith(f'/user/{username}/{server_name}/')
+
+    assert server_name in user.spawners
+    spawner = user.spawners[server_name]
+    assert spawner.user_options == expected
 
 
 async def test_user_redirect_default_server_name(
@@ -531,6 +650,60 @@ async def test_named_server_stop_server(app, username, named_servers):
     assert user.spawners[server_name].server is None
     assert user.spawners[''].server
     assert user.running
+
+
+@pytest.mark.parametrize(
+    "body, message",
+    [
+        pytest.param(
+            {"display_name": 5},
+            "display_name",
+            id="display_name_int",
+        ),
+        pytest.param(
+            {"display_name": "x" * 257},
+            "display_name",
+            id="display_name_invalid",
+        ),
+        pytest.param(
+            {"display_name": "x", "user_options": 5},
+            "user_options",
+            id="user_options_int",
+        ),
+    ],
+)
+async def test_named_server_create_server_invalid(
+    app, user, named_servers, body, message
+):
+    r = await api_request(
+        app, 'users', user.name, 'servers/named', method='put', json=body
+    )
+    assert r.status_code == 400
+    response = r.json()
+    assert message in response["message"]
+
+
+async def test_named_server_create_server(app, user, named_servers):
+    server_name = "named"
+    body = {"display_name": "My Named Server", "user_options": {"key": "value"}}
+    r = await api_request(
+        app, 'users', user.name, 'servers', server_name, method='put', json=body
+    )
+    assert r.status_code == 201
+    assert not user.spawners[server_name].server
+    server_model = r.json()
+    assert server_model["name"] == server_name
+    assert server_model["display_name"] == body["display_name"]
+    assert server_model["user_options"] == body["user_options"]
+    assert server_model["stopped"]
+
+    r = await api_request(app, 'users', user.name, 'servers', server_name)
+    assert r.status_code == 200
+    server_model = r.json()
+    assert server_model["name"] == server_name
+    assert server_model["display_name"] == body["display_name"]
+    assert server_model["user_options"] == body["user_options"]
+    assert server_model["stopped"]
 
 
 @pytest.mark.parametrize(

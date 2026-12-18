@@ -3,6 +3,7 @@
 # Copyright (c) Jupyter Development Team.
 # Distributed under the terms of the Modified BSD License.
 import os
+import secrets
 import socket
 from datetime import timedelta
 from unittest import mock
@@ -10,7 +11,6 @@ from unittest import mock
 import pytest
 
 from .. import crypto, objects, orm, roles
-from ..emptyclass import EmptyClass
 from ..user import User
 from ..utils import utcnow
 from .mocking import MockSpawner
@@ -231,9 +231,7 @@ async def test_spawn_fails(db):
         async def start(self):
             raise RuntimeError("Split the party")
 
-    user = User(
-        orm_user, {'spawner_class': BadSpawner, 'config': None, 'statsd': EmptyClass()}
-    )
+    user = User(orm_user, {'spawner_class': BadSpawner, 'config': None})
 
     with pytest.raises(RuntimeError) as exc:
         await user.spawn()
@@ -333,10 +331,15 @@ def test_spawner_delete_cascade(db):
     db.add(spawner)
     spawner.user = user
     db.commit()
+    spawner.oauth_client = oauth_client = orm.OAuthClient(
+        identifier=secrets.token_urlsafe(32)
+    )
+    db.commit()
     spawner.server = server = orm.Server()
     db.commit()
     db.delete(spawner)
     server_id = server.id
+    oauth_client_id = oauth_client.id
 
     # delete the user
     db.delete(spawner)
@@ -345,6 +348,8 @@ def test_spawner_delete_cascade(db):
     # verify that server gets deleted
     assert_not_found(db, orm.Server, server_id)
     assert user.orm_spawners == {}
+    # verify oauth client gets deleted
+    assert_not_found(db, orm.OAuthClient, oauth_client_id)
 
 
 def test_user_delete_cascade(db):
@@ -563,6 +568,12 @@ def test_share_group(db):
     assert user2.shared_with_me == []
     assert group2.shared_with_me == []
     assert user2.all_shared_with_me == []
+
+
+def test_api_token_invalid_expires_in(app, user):
+    db = app.db
+    with pytest.raises(ValueError):
+        token = orm.APIToken.new(expires_in=0, user=user)
 
 
 def test_expiring_api_token(app, user):

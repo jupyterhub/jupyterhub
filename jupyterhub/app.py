@@ -17,7 +17,7 @@ import ssl
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from functools import partial
 from getpass import getuser
 from operator import itemgetter
@@ -27,12 +27,16 @@ from urllib.parse import unquote, urlparse, urlunparse
 
 import tornado.httpserver
 import tornado.options
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
 from dateutil.parser import parse as parse_date
 from jinja2 import ChoiceLoader, Environment, FileSystemLoader, PrefixLoader
 from jupyter_events.logger import EventLogger
+from packaging.specifiers import SpecifierSet
+from packaging.version import Version
 from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import selectinload
-from tornado import gen, web
+from tornado import web
 from tornado.httpclient import AsyncHTTPClient
 from tornado.ioloop import IOLoop, PeriodicCallback
 from tornado.log import access_log, app_log, gen_log
@@ -41,6 +45,7 @@ from traitlets import (
     Bool,
     Bytes,
     Dict,
+    Enum,
     Float,
     Instance,
     Integer,
@@ -67,8 +72,9 @@ from .auth import Authenticator, PAMAuthenticator
 from .crypto import CryptKeeper
 
 # For faking stats
-from .emptyclass import EmptyClass
+from .handlers.metrics import StandaloneMetricsHandler
 from .handlers.static import CacheControlStaticFilesHandler, LogoHandler
+from .httpclient import JupyterHubHTTPClient
 from .log import CoroutineLogFormatter, log_request
 from .metrics import (
     HUB_STARTUP_DURATION_SECONDS,
@@ -81,6 +87,7 @@ from .oauth.provider import make_provider
 from .objects import Hub, Server
 from .proxy import ConfigurableHTTPProxy, Proxy
 from .services.service import Service
+from .slugs import is_valid_safe_slug, safe_slug
 from .spawner import LocalProcessSpawner, Spawner
 from .traitlets import Callable, Command, EntryPointType, URLPrefix
 from .user import UserDict
@@ -95,6 +102,7 @@ from .utils import (
     subdomain_hook_legacy,
     url_path_join,
     utcnow,
+    wait_for_shielded,
 )
 
 common_aliases = {
@@ -145,8 +153,23 @@ hub_flags = {
         {'JupyterHub': {'upgrade_db': True}},
         """Automatically upgrade the database if needed on startup.
 
-        Only safe if the database has been backed up.
+        This is the default, starting with JupyterHub 6.2.
+
+        Usually safe, but always good to backup your database first
+        (and continuously!).
+
         Only SQLite database files will be backed up automatically.
+        """,
+    ),
+    'no-upgrade-db': (
+        {'JupyterHub': {'upgrade_db': False}},
+        """Disable automatic db upgrade.
+
+        If set, JupyterHub will abort if the current schema doesn't match.
+
+        To upgrade explicitly, run `jupyterhub upgrade-db`.
+
+        .. versionadded:: 6.2
         """,
     ),
     'no-ssl': (
@@ -240,6 +263,59 @@ class UpgradeDB(Application):
         dbutil.upgrade_if_needed(hub.db_url, log=self.log, db_kwargs=hub.db_kwargs)
 
 
+class DowngradeDB(Application):
+    """Downgrade the JupyterHub database schema."""
+
+    name = 'jupyterhub-downgrade-db'
+    version = jupyterhub.__version__
+    description = """Downgrade the database to a past schema version.
+
+    Useful prior to rolling back a JupyterHub upgrade.
+
+    Specify the version of JupyterHub to downgrade to.
+
+    Only 1-2 past major versions of JupyterHub are supported.
+
+    Make sure to backup your database first!
+    If your db is sqlite, a backup copy will be made before downgrading.
+
+    Usage:
+
+        jupyterhub downgrade-db 6.0
+    """
+    aliases = common_aliases
+    classes = []
+    version_revisions = {
+        SpecifierSet(">=6.3,<7"): "7813d158bb88",
+        SpecifierSet(">=6.0,<6.3"): "f460b0348206",
+        SpecifierSet(">=5.0,<6.0"): "4621fec11365",
+        # don't support downgrade more than one major version
+        # SpecifierSet(">=4.0,<5.0"): "0eee8c825d24",
+    }
+
+    def start(self):
+        hub = JupyterHub(parent=self)
+        hub.load_config_file(hub.config_file)
+        self.log = hub.log
+        if len(self.extra_args) != 1:
+            self.exit("Specify a JupyterHub version to downgrade to.")
+
+        v = self.extra_args[0]
+        try:
+            target_version = Version(v)
+        except Exception as e:
+            # avoid traceback on invalid version
+            self.exit(str(e))
+
+        for range, revision in self.version_revisions.items():
+            if target_version in range:
+                self.log.info("JupyterHub %s: db revision %s", v, revision)
+                break
+        else:
+            self.exit(f"Downgrade to JupyterHub {v} not supported.")
+        dbutil.rollback(hub.db_url, revision=revision, log=self.log)
+
+
 class JupyterHub(Application):
     """An Application for starting a Multi-User Jupyter Notebook server."""
 
@@ -274,6 +350,10 @@ class JupyterHub(Application):
         'upgrade-db': (
             UpgradeDB,
             "Upgrade your JupyterHub state database to the current version.",
+        ),
+        'downgrade-db': (
+            DowngradeDB,
+            "Downgrade your JupyterHub state database as part of rolling back an update (new in JupyterHub 6.2).",
         ),
     }
 
@@ -351,6 +431,23 @@ class JupyterHub(Application):
 
         """,
     ).tag(config=True)
+
+    extra_user_scopes = Set(
+        Unicode(),
+        config=True,
+        help="""
+        Additional scopes to ADD to the default `user` role.
+        
+        Any scopes here will be **ADDED** to the `user` role, which affects all JupyterHub users.
+        Use this to grant all users additional permissions (e.g. `access:services`)
+        beyond what they have by default.
+
+        This option avoids the need to redefine the user role via `load_roles` in order to change default user permissions,
+        which can lead to removing scopes unintentionally.
+
+        .. versionadded:: 6.0
+        """,
+    )
 
     custom_scopes = Dict(
         key_trait=Unicode(),
@@ -439,7 +536,9 @@ class JupyterHub(Application):
 
         .. versionadded:: 6.0
         """,
+        config=True,
     )
+
     oauth_token_expires_in = Integer(
         help="""Expiry (in seconds) of OAuth access tokens.
 
@@ -744,6 +843,11 @@ class JupyterHub(Application):
 
         This is the address on which the proxy will bind.
         Sets protocol, ip, base_url
+
+        For example:
+
+        - `http://:8000`
+        - `http+unix://%2Fsrv%2Fjupyterhub%2Fproxy.sock`
         """,
     ).tag(config=True)
 
@@ -752,7 +856,14 @@ class JupyterHub(Application):
         """ensure protocol field of bind_url matches ssl"""
         v = proposal['value']
         proto, sep, rest = v.partition('://')
-        if self.ssl_cert and proto != 'https':
+        if proto == 'unix+http':
+            self.log.warning(
+                "Using deprecated 'unix+http' protocol. Please use 'http+unix' instead."
+            )
+            return f'http+unix://{rest}'
+        elif proto == 'http+unix':
+            return v
+        elif self.ssl_cert and proto != 'https':
             return 'https' + sep + rest
         elif proto != 'http' and not self.ssl_cert:
             return 'http' + sep + rest
@@ -1049,7 +1160,7 @@ class JupyterHub(Application):
         to talk to the Hub.
 
         Only needs to be specified if the default hub URL is not
-        connectable (e.g. using a unix+http:// bind url).
+        connectable (e.g. using a http+unix:// bind url).
 
         .. seealso::
             JupyterHub.hub_connect_ip
@@ -1070,7 +1181,7 @@ class JupyterHub(Application):
         For example:
 
             "http://127.0.0.1:8081"
-            "unix+http://%2Fsrv%2Fjupyterhub%2Fjupyterhub.sock"
+            "http+unix://%2Fsrv%2Fjupyterhub%2Fjupyterhub.sock"
 
         .. versionadded:: 0.9
         """,
@@ -1090,6 +1201,14 @@ class JupyterHub(Application):
             Use hub_connect_url
         """,
     ).tag(config=True)
+
+    hub_socket_mode = Integer(
+        0o600,  # socket only read- and writeable by owner
+        help="""
+        If hub_bind_url is set to a unix socket path, use this mode for the socket's file permissions.
+        """,
+        config=True,
+    )
 
     hub_prefix = URLPrefix(
         '/hub/', help="The prefix for the hub server.  Always /base_url/hub/"
@@ -1224,9 +1343,103 @@ class JupyterHub(Application):
         'jupyterhub_cookie_secret', help="""File in which to store the cookie secret."""
     ).tag(config=True)
 
+    token_signing_keys = Dict(
+        key_trait=Unicode(),
+        value_trait=Unicode(),
+        help="""
+        PEM-formatted RSA keys for signing OIDC Tokens.
+        
+        Dict keys will be used as key ids (used in JWKs endpoint).
+        
+        If empty, keys will be loaded from `token_signing_keys_dir`.
+        
+        If `token_signing_keys` is empty and `token_signing_keys_dir` does not exist or is empty,
+        a single key will be generated and loaded.
+        """,
+    ).tag(config=True)
+
+    token_signing_keys_dir = Unicode(
+        "jupyterhub_token_keys",
+        help="""Directory in which to store token-signing keys.""",
+    ).tag(config=True)
+
+    token_signing_keys_loaded = Dict(
+        key_trait=Unicode(),
+        value_trait=Instance(rsa.RSAPrivateKey),
+        help="""
+        The loaded version of token_signing_keys.
+        
+        Actual RSAKey objects, not strings, not configurable.
+        """,
+    )
+
+    @default("token_signing_keys_loaded")
+    def _load_token_keys(self):
+        loaded_keys = {}
+        if not self.token_signing_keys:
+            # keys not directly configured, load from keys directory
+            keys_dir = Path(self.token_signing_keys_dir)
+            self.log.info("Loading signing keys: %s", keys_dir / "*.key")
+            if not keys_dir.exists():
+                self.log.info("Creating signing keys dir: %s", keys_dir)
+                keys_dir.mkdir(mode=0o700)
+
+            key_paths = sorted(keys_dir.glob("*.key"))
+            if not key_paths:
+                # no keys yet, generate one
+                key_path = keys_dir / "k1.key"
+                self.log.info("Generating new RSA key %s", key_path)
+                private_key = rsa.generate_private_key(
+                    public_exponent=65537, key_size=2048
+                )
+                pem = private_key.private_bytes(
+                    encoding=serialization.Encoding.PEM,
+                    format=serialization.PrivateFormat.PKCS8,
+                    encryption_algorithm=serialization.NoEncryption(),
+                )
+                with key_path.open("wb") as f:
+                    if not _mswindows:  # Windows permissions don't follow POSIX rules
+                        try:
+                            os.fchmod(f.fileno(), 0o600)
+                        except OSError:
+                            self.log.warning(
+                                "Failed to set permissions on %s", key_path
+                            )
+                    f.write(pem)
+                key_paths = sorted(keys_dir.glob("*.key"))
+
+            for key_path in key_paths:
+                key_id = key_path.stem
+                self.log.debug("Loading signing key %s from %s", key_id, key_path)
+                self.token_signing_keys[key_id] = key_path.read_text()
+        else:
+            self.log.info("JupyterHub.token_signing_keys configured directly")
+
+        for key_id, key_text in self.token_signing_keys.items():
+            self.log.debug("Loading signing key %s", key_id)
+            private_key = serialization.load_pem_private_key(
+                key_text.encode(), password=None
+            )
+            loaded_keys[key_id] = private_key
+
+        key_ids = sorted(loaded_keys)
+        if len(loaded_keys) > 1:
+            self.log.info(
+                "Loaded %i signing keys: %s (signing new tokens with %s)",
+                len(loaded_keys),
+                ' '.join(key_ids),
+                key_ids[-1],
+            )
+        else:
+            self.log.info(
+                "Loaded 1 signing key: %s",
+                key_ids[-1],
+            )
+        return loaded_keys
+
     api_tokens = Dict(
         Unicode(),
-        help="""PENDING DEPRECATION: consider using services
+        help="""PENDING DEPRECATION since JupyterHub 0.8: consider using services
 
         Dict of token:username to be loaded into the database.
 
@@ -1247,7 +1460,28 @@ class JupyterHub(Application):
     ).tag(config=True)
 
     authenticate_prometheus = Bool(
-        True, help="Authentication for prometheus metrics"
+        True, help="Protect /api/metrics endpoint with `read:metrics` scope"
+    ).tag(config=True)
+
+    metrics_host = Unicode(
+        "",
+        allow_none=True,
+        help="""
+        Serve metrics on this host, ignored if metrics_port is not set.
+
+        .. versionadded:: 5.6 or 6.3
+        """,
+    ).tag(config=True)
+
+    metrics_port = Integer(
+        None,
+        allow_none=True,
+        help="""
+        Serve metrics on this port (/metrics, authentication not supported).
+        If set, metrics are not served at the default URL.
+        
+        .. versionadded:: 5.6 or 6.3
+        """,
     ).tag(config=True)
 
     @observe('api_tokens')
@@ -1364,6 +1598,26 @@ class JupyterHub(Application):
                 return 5
 
             c.JupyterHub.named_server_limit_per_user = named_server_limit_per_user_fn
+        """,
+    ).tag(config=True)
+
+    allow_existing_invalid_named_servers = Enum(
+        ("allow-start", "allow-delete", "autorename"),
+        "allow-start",
+        help="""
+        How to handle existing named servers with invalid names.
+
+        JupyterHub 6 restricts the format of named servers. This controls how
+        named servers created with older versions are handled:
+
+          - allow-start: existing servers can be started, stopped or deleted by the owner
+          - allow-delete: existing servers can be stopped or deleted by the owner
+          - autorename: existing servers are automatically renamed at startup.
+
+            WARNING: This does not rename external resources linked to the named
+            server such as storage volumes. If the spawner does not keep track of
+            these resources they will be orphaned. Backup your database before
+            using this option. Running servers will not be renamed.
         """,
     ).tag(config=True)
 
@@ -1508,11 +1762,16 @@ class JupyterHub(Application):
         """).tag(config=True)
 
     upgrade_db = Bool(
-        False,
-        help="""Upgrade the database automatically on start.
+        True,
+        help="""
+        Upgrade the database automatically on start.
 
-        Only safe if database is regularly backed up.
+        Set to False to require explicit upgrades via `jupyterhub upgrade-db`.
+
         Only SQLite databases will be backed up to a local file automatically.
+
+        .. versionchanged:: 6.2
+            Default changed to True.
     """,
     ).tag(config=True)
     reset_db = Bool(False, help="Purge and reset the database.").tag(config=True)
@@ -1574,18 +1833,6 @@ class JupyterHub(Application):
         """,
     ).tag(config=True)
 
-    statsd_host = Unicode(
-        help="Host to send statsd metrics to. An empty string (the default) disables sending metrics."
-    ).tag(config=True)
-
-    statsd_port = Integer(
-        8125, help="Port on which to send statsd metrics about the hub"
-    ).tag(config=True)
-
-    statsd_prefix = Unicode(
-        'jupyterhub', help="Prefix to use for all metrics sent by jupyterhub to statsd"
-    ).tag(config=True)
-
     handlers = List()
 
     config_role_names = List(
@@ -1595,6 +1842,7 @@ class JupyterHub(Application):
 
     _log_formatter_cls = CoroutineLogFormatter
     http_server = None
+    metrics_http_server = None
     proxy_process = None
     io_loop = None
 
@@ -1638,27 +1886,9 @@ class JupyterHub(Application):
         Instance(logging.Handler), help="Extra log handlers to set on JupyterHub logger"
     ).tag(config=True)
 
-    statsd = Any(
-        allow_none=False,
-        help="The statsd client, if any. A mock will be used if we aren't using statsd",
-    )
-
     shutdown_on_logout = Bool(
         False, help="""Shuts down all user servers on logout"""
     ).tag(config=True)
-
-    @default('statsd')
-    def _statsd(self):
-        if self.statsd_host:
-            import statsd
-
-            client = statsd.StatsClient(
-                self.statsd_host, self.statsd_port, self.statsd_prefix
-            )
-            return client
-        else:
-            # return an empty mock object!
-            return EmptyClass()
 
     def init_logging(self):
         # This prevents double log messages because tornado use a root logger that
@@ -1882,19 +2112,19 @@ class JupyterHub(Application):
             self.log.info("Writing %s to %s", trait_name, secret_file)
             text_secret = binascii.b2a_hex(secret).decode('ascii')
             with open(secret_file, 'w') as f:
+                if not _mswindows:  # Windows permissions don't follow POSIX rules
+                    try:
+                        os.fchmod(f.fileno(), 0o600)
+                    except OSError:
+                        self.log.warning("Failed to set permissions on %s", secret_file)
                 f.write(text_secret)
                 f.write('\n')
-            if not _mswindows:  # Windows permissions don't follow POSIX rules
-                try:
-                    os.chmod(secret_file, 0o600)
-                except OSError:
-                    self.log.warning("Failed to set permissions on %s", secret_file)
         # store the loaded trait value
         self.cookie_secret = secret
 
     def init_internal_ssl(self):
         """Create the certs needed to turn on internal SSL."""
-
+        connector_options = {}
         if self.internal_ssl:
             from certipy import Certipy, CertNotFoundError
 
@@ -1987,18 +2217,19 @@ class JupyterHub(Application):
             self.internal_ssl_cert = internal_key_pair['files']['cert']
             self.internal_ssl_ca = self.internal_trust_bundles[hub_name]
 
-            # Configure the AsyncHTTPClient. This will affect anything using
-            # AsyncHTTPClient.
-            # can't use ssl_options in case of pycurl
-            AsyncHTTPClient.configure(
-                AsyncHTTPClient.configured_class(),
-                defaults=dict(
-                    ca_certs=self.internal_ssl_ca,
-                    client_key=self.internal_ssl_key,
-                    client_cert=self.internal_ssl_cert,
-                    validate_cert=True,
-                ),
+            connector_options["ssl"] = make_ssl_context(
+                self.internal_ssl_key,
+                self.internal_ssl_cert,
+                self.internal_ssl_ca,
             )
+        # make sure it's a fresh instance
+        # mainly for tests
+        if JupyterHubHTTPClient.initialized():
+            JupyterHubHTTPClient.clear_instance()
+        http_client = JupyterHubHTTPClient.instance(
+            parent=self,
+            _internal_connector_options=connector_options,
+        )
 
     def init_db(self):
         """Create the database connection"""
@@ -2070,6 +2301,7 @@ class JupyterHub(Application):
             public_host = self.subdomain_host
         hub_args = dict(
             base_url=self.hub_prefix,
+            socket_mode=self.hub_socket_mode,
             routespec=self.hub_routespec,
             public_host=public_host,
             certfile=self.internal_ssl_cert,
@@ -2277,6 +2509,9 @@ class JupyterHub(Application):
                     f"Removing blocked user {user.name} from groups: {', '.join(group.name for group in user.groups)}"
                 )
                 user.groups = []
+            if user.shared_with_me:
+                self.log.warning(f"Removing permissions shared with {user.name}")
+                user.shared_with_me = []
 
         db.commit()
 
@@ -2351,6 +2586,10 @@ class JupyterHub(Application):
             roles_to_load.extend(managed_roles)
         self.log.debug('Loading roles into database')
         default_roles = roles.get_default_roles()
+        if self.extra_user_scopes:
+            for role in default_roles:
+                if role["name"] == "user":
+                    role["scopes"].extend(self.extra_user_scopes)
         self.config_role_names = [r['name'] for r in roles_to_load]
 
         default_roles_dict = {role["name"]: role for role in default_roles}
@@ -2361,6 +2600,16 @@ class JupyterHub(Application):
             self.log.debug("Loading role %s", role_name)
             if role_name in default_roles_dict:
                 self.log.debug("Overriding default role %s", role_name)
+                if role_name == "user" and "scopes" in role_spec:
+                    role_scopes = role_spec["scopes"]
+                    if self.extra_user_scopes:
+                        self.log.warning(
+                            f"user role overridden with scopes={role_scopes}, extra_user_scopes={self.extra_user_scopes} will be ignored."
+                        )
+                    if "self" not in role_scopes:
+                        self.log.warning(
+                            f"user role overridden with scopes={role_scopes}, which does not include 'self', users may lack necessary permissions. Consider setting `c.JupyterHub.extra_user_scopes` to add user permissions."
+                        )
                 # merge custom role spec with default role spec when overriding
                 # so the new role can be partially defined
                 default_role_spec = default_roles_dict.pop(role_name)
@@ -3146,12 +3395,23 @@ class JupyterHub(Application):
 
     def init_oauth(self):
         base_url = self.hub.base_url
+        if self.public_url:
+            issuer = url_path_join(self.public_url, "hub")
+        else:
+            # guess from proxy bind url
+            issuer = url_path_join(Server.from_url(self.bind_url).url, "hub")
+            self.log.warning(
+                f"JupyterHub.public_url not specified, using OIDC issuer={issuer}"
+            )
+
         self.oauth_provider = make_provider(
             lambda: self.db,
-            url_prefix=url_path_join(base_url, 'api/oauth2'),
+            url_prefix=base_url,
             login_url=url_path_join(base_url, 'login'),
             token_expires_in=self.oauth_token_expires_in,
             require_pkce=self.oauth_require_pkce,
+            token_signing_keys=self.token_signing_keys_loaded,
+            issuer=issuer,
         )
 
     def cleanup_oauth_clients(self):
@@ -3274,6 +3534,7 @@ class JupyterHub(Application):
             static_url_prefix=url_path_join(self.hub.base_url, 'static/'),
             static_handler_class=CacheControlStaticFilesHandler,
             token_expires_in_max_seconds=self.token_expires_in_max_seconds,
+            token_signing_keys=self.token_signing_keys_loaded,
             subdomain_hook=self.subdomain_hook,
             template_path=self.template_paths,
             template_vars=self.template_vars,
@@ -3282,17 +3543,20 @@ class JupyterHub(Application):
             version_hash=version_hash,
             subdomain_host=self.subdomain_host,
             domain=self.domain,
-            statsd=self.statsd,
             implicit_spawn_seconds=self.implicit_spawn_seconds,
             allow_named_servers=self.allow_named_servers,
             default_server_name=self._default_server_name,
             named_server_limit_per_user=self.named_server_limit_per_user,
+            allow_invalid_named_server_start=(
+                self.allow_existing_invalid_named_servers == "allow-start"
+            ),
             oauth_provider=self.oauth_provider,
             oauth_no_confirm_list=oauth_no_confirm_list,
             concurrent_spawn_limit=self.concurrent_spawn_limit,
             spawn_throttle_retry_range=self.spawn_throttle_retry_range,
             active_server_limit=self.active_server_limit,
             authenticate_prometheus=self.authenticate_prometheus,
+            metrics_port=self.metrics_port,
             internal_ssl=self.internal_ssl,
             internal_certs_location=self.internal_certs_location,
             internal_authorities=self.internal_ssl_authorities,
@@ -3320,14 +3584,23 @@ class JupyterHub(Application):
             self.handlers, **self.tornado_settings
         )
 
+    def init_metrics_application(self):
+        """
+        Instantiate standalone metrics application object to serve on a dedicated port
+        """
+        self.metrics_application = web.Application(
+            [(r'/metrics', StandaloneMetricsHandler)]
+        )
+
     def init_pycurl(self):
         """Configure tornado to use pycurl by default, if available"""
-        # use pycurl by default, if available:
+        # no longer affects JupyterHub's internal requests (6.0),
+        # but may still affect custom Authenticators, etc.
         try:
             AsyncHTTPClient.configure("tornado.curl_httpclient.CurlAsyncHTTPClient")
         except ImportError as e:
             self.log.debug(
-                "Could not load pycurl: %s\npycurl is recommended if you have a large number of users.",
+                "pycurl not loaded (%s). pycurl is no longer used internally by JupyterHub.",
                 e,
             )
 
@@ -3337,6 +3610,79 @@ class JupyterHub(Application):
 
         for schema in (Path(here) / "event-schemas").glob("**/*.yaml"):
             self.eventlog.register_event_schema(schema)
+
+    def check_invalid_named_servers(self):
+        """
+        Rename named servers that don't conform to the JupyterHub 6 restrictions
+        """
+        to_modify = []
+        cant_modify = []
+
+        user_namedserver_map = {}
+        for spawner in (
+            self.db.query(orm.Spawner)
+            .filter(orm.Spawner.name != "")
+            .options(selectinload(orm.Spawner.user))
+        ):
+            if spawner.user.name not in user_namedserver_map:
+                user_namedserver_map[spawner.user.name] = set()
+            user_namedserver_map[spawner.user.name].add(spawner.name)
+
+            if not is_valid_safe_slug(spawner.name):
+                if spawner.display_name:
+                    raise ValueError(
+                        f"Inconsistent named server: user='{spawner.user.name}' "
+                        f"server='{spawner.name}' has an invalid name indicating it "
+                        "was created with JupyterHub<6, but new property "
+                        f"display_name='{spawner.display_name}' is also set"
+                    )
+                if spawner.started:
+                    cant_modify.append(spawner)
+                else:
+                    to_modify.append(spawner)
+
+        if self.allow_existing_invalid_named_servers == "autorename":
+            for spawner in cant_modify:
+                self.log.error(
+                    "Named server user='%s' server='%s' has an "
+                    "invalid name but is already running, not renaming",
+                    spawner.user.name,
+                    spawner.name,
+                )
+
+            for spawner in to_modify:
+                safe_name = safe_slug(spawner.name, avoid_collisions=False)
+
+                # In the unlikely event that a user has multiple named servers
+                # with clashing safe_name generate a hashed safe_name.
+                # This is easier than adding a numeric suffix due to the edge
+                # case where len(safe_name) == max_length
+                if safe_name in user_namedserver_map[spawner.user.name]:
+                    safe_name = safe_slug(spawner.name, avoid_collisions=True)
+                user_namedserver_map[spawner.user.name].add(safe_name)
+
+                self.log.info(
+                    "Renaming server user='%s' server='%s' to '%s'",
+                    spawner.user.name,
+                    spawner.name,
+                    safe_name,
+                )
+                spawner.display_name = spawner.name
+                spawner.name = safe_name
+
+            self.db.commit()
+
+            if not to_modify and not cant_modify:
+                self.log.debug("All named servers have valid names")
+
+        elif cant_modify or to_modify:
+            self.log.warning(
+                "%d named servers have names that do not comply with restrictions "
+                "introduced in JupyterHub 6. See "
+                "https://jupyterhub.readthedocs.io/en/6.0.0/howto/upgrading-v6.html "
+                "for migration instructions.",
+                len(cant_modify) + len(to_modify),
+            )
 
     def write_pid_file(self):
         pid = os.getpid()
@@ -3422,6 +3768,10 @@ class JupyterHub(Application):
         self.init_tornado_settings()
         self.init_handlers()
         self.init_tornado_application()
+        if self.metrics_port:
+            self.init_metrics_application()
+
+        self.check_invalid_named_servers()
 
         # init_spawners can take a while
         init_spawners_timeout = self.init_spawners_timeout
@@ -3447,8 +3797,9 @@ class JupyterHub(Application):
         try:
             # don't allow a zero timeout because we still need to be sure
             # that the Spawner objects are defined and pending
-            await gen.with_timeout(
-                timedelta(seconds=max(init_spawners_timeout, 1)), init_spawners_future
+            await wait_for_shielded(
+                init_spawners_future,
+                timeout=max(init_spawners_timeout, 1),
             )
         except AnyTimeoutError:
             self.log.warning(
@@ -3521,6 +3872,10 @@ class JupyterHub(Application):
         if self.pid_file and os.path.exists(self.pid_file):
             self.log.info("Cleaning up PID file %s", self.pid_file)
             os.remove(self.pid_file)
+
+        if JupyterHubHTTPClient.initialized():
+            http_client = JupyterHubHTTPClient.instance()
+            await http_client.close()
 
         self.log.info("...done")
 
@@ -3597,8 +3952,6 @@ class JupyterHub(Application):
                 spawner.last_activity = dt
             if (now - user.last_activity).total_seconds() < self.active_user_window:
                 active_users_count += 1
-        self.statsd.gauge('users.running', users_count)
-        self.statsd.gauge('users.active', active_users_count)
 
         try:
             self.db.commit()
@@ -3630,7 +3983,7 @@ class JupyterHub(Application):
                 self.internal_ssl_key,
                 self.internal_ssl_cert,
                 cafile=self.internal_ssl_ca,
-                purpose=ssl.Purpose.CLIENT_AUTH,
+                purpose=ssl.Purpose.SERVER_AUTH,
             )
 
         msg = f'{service_name} at {service.url}' if service.url else service_name
@@ -3653,7 +4006,7 @@ class JupyterHub(Application):
                     http=True, timeout=service.timeout, ssl_context=ssl_context
                 )
             )
-            futures = []
+            futures = [wait_up_task]
             if service.managed:
 
                 async def wait_for_stop():
@@ -3669,7 +4022,7 @@ class JupyterHub(Application):
                 futures.append(wait_for_stop_task)
 
             done, pending = await asyncio.wait(
-                futures, return_when=asyncio.FIRST_EXCEPTION
+                futures, return_when=asyncio.FIRST_COMPLETED
             )
             # cancel pending
             [f.cancel() for f in pending if not f.done()]
@@ -3765,10 +4118,12 @@ class JupyterHub(Application):
         )
         bind_url = urlparse(self.hub.bind_url)
         try:
-            if bind_url.scheme.startswith('unix+'):
+            if bind_url.scheme.startswith('http+unix'):
                 from tornado.netutil import bind_unix_socket
 
-                socket = bind_unix_socket(unquote(bind_url.netloc))
+                socket = bind_unix_socket(
+                    unquote(bind_url.netloc), mode=self.hub.socket_mode
+                )
                 self.http_server.add_socket(socket)
             else:
                 ip = bind_url.hostname
@@ -3785,6 +4140,30 @@ class JupyterHub(Application):
         except Exception:
             self.log.error("Failed to bind hub to %s", self.hub.bind_url)
             raise
+
+        # Start metrics server if configured to run on a different port
+        if self.metrics_port:
+            try:
+                self.metrics_http_server = tornado.httpserver.HTTPServer(
+                    self.metrics_application,
+                )
+                self.metrics_http_server.listen(
+                    self.metrics_port, address=self.metrics_host
+                )
+                self.log.info(
+                    "Hub metrics served on http://%s:%d/metrics",
+                    self.metrics_host,
+                    self.metrics_port,
+                )
+            except Exception as e:
+                self.log.error(
+                    f"Failed to serve standalone hub metrics on %s:%d -- {e}",
+                    self.metrics_host,
+                    self.metrics_port,
+                )
+                raise
+        else:
+            self.log.debug("No standalone metrics server.")
 
         # start the service(s)
         for service_name, service in self._service_map.items():
@@ -3918,7 +4297,7 @@ class JupyterHub(Application):
             except StopAsyncIteration as e:
                 self.log.error("Caught StopAsyncIteration Exception", exc_info=True)
 
-            tasks = [t for t in asyncio.all_tasks()]
+            tasks = [*asyncio.all_tasks()]
             for t in tasks:
                 self.log.debug("Task status: %s", t)
         self._stop_event_loop()
@@ -3932,6 +4311,8 @@ class JupyterHub(Application):
             return
         if self.http_server:
             self.http_server.stop()
+        if self.metrics_http_server:
+            self.metrics_http_server.stop()
         if self.metrics_collector:
             self.metrics_collector.stop()
         self.io_loop.add_callback(self.shutdown_cancel_tasks)

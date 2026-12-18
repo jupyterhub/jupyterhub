@@ -17,12 +17,15 @@ import pytest
 import traitlets
 from traitlets.config import Config
 
+from jupyterhub.roles import get_default_roles
 from jupyterhub.scopes import get_scopes_for
 
 from .. import orm
 from ..app import COOKIE_SECRET_BYTES, JupyterHub
+from ..utils import random_port
 from .mocking import MockHub
 from .test_api import add_user
+from .utils import async_requests
 
 
 def test_help_all():
@@ -292,8 +295,10 @@ def persist_db(tmpdir):
 
 
 @pytest.fixture
-def new_hub(request, tmpdir, persist_db):
+async def new_hub(request, tmpdir, persist_db):
     """Fixture to launch a new hub for testing"""
+
+    apps = []
 
     async def new_hub(**kwargs):
         ssl_enabled = getattr(request.module, "ssl_enabled", False)
@@ -302,12 +307,14 @@ def new_hub(request, tmpdir, persist_db):
         app = MockHub(test_clean_db=False, **kwargs)
         app.config.ConfigurableHTTPProxy.should_start = False
         app.config.ConfigurableHTTPProxy.auth_token = 'unused'
-        request.addfinalizer(app.stop)
+        apps.append(app)
         await app.initialize([])
 
         return app
 
-    return new_hub
+    yield new_hub
+    for app in apps:
+        await app.stop()
 
 
 @pytest.mark.db
@@ -320,12 +327,13 @@ async def test_resume_spawners(tmpdir, request, new_hub):
     await user.spawn()
     proc = user.spawner.proc
     assert proc is not None
+    user._new_orm_spawner('stopped', 'stopped')
     stopped_spawner = user.spawners['stopped']
     assert sorted(user.spawners) == ['', 'stopped']
 
     # stop the Hub without cleaning up servers
     app.cleanup_servers = False
-    app.stop()
+    await app.stop()
 
     # proc is still running
     assert proc.poll() is None
@@ -343,7 +351,7 @@ async def test_resume_spawners(tmpdir, request, new_hub):
 
     # stop the Hub without cleaning up servers
     app.cleanup_servers = False
-    app.stop()
+    await app.stop()
 
     # stop the server while the Hub is down. BAMF!
     proc.terminate()
@@ -505,13 +513,69 @@ async def test_user_creation(tmpdir, request):
 
 
 @pytest.mark.db
+@pytest.mark.parametrize(
+    "extra_user_scopes, user_scopes, expected_warn",
+    [
+        pytest.param({"access:services"}, None, None, id="extra_user_scopes only"),
+        pytest.param(
+            None,
+            {"access:servers!user"},
+            "does not include 'self'",
+            id="user_role only",
+        ),
+        pytest.param(
+            {"access:services"},
+            {"access:servers!user"},
+            [
+                "will be ignored",
+                "extra_user_scopes={'",
+            ],
+            id="both set",
+        ),
+    ],
+)
+async def test_extra_user_scopes(caplog, extra_user_scopes, user_scopes, expected_warn):
+    roles = []
+    if user_scopes:
+        roles.append(
+            {
+                "name": "user",
+                "scopes": user_scopes,
+            }
+        )
+    cfg = Config()
+    cfg.JupyterHub.load_roles = roles
+    if extra_user_scopes:
+        cfg.JupyterHub.extra_user_scopes = extra_user_scopes
+
+    default_roles = {role['name']: role for role in get_default_roles()}
+    default_scopes = default_roles["user"]["scopes"]
+    hub = MockHub(config=cfg, log=logging.getLogger())
+    hub.init_db()
+    caplog.clear()
+    await hub.init_role_creation()
+    if user_scopes:
+        expected_scopes = user_scopes
+    else:
+        expected_scopes = set(default_scopes) | set(extra_user_scopes or [])
+    user_role = orm.Role.find(hub.db, "user")
+    assert set(user_role.scopes) == set(expected_scopes)
+    if expected_warn:
+        logged = "\n".join([f"{rec.levelname}:{rec.message}" for rec in caplog.records])
+        if not isinstance(expected_warn, list):
+            expected_warn = [expected_warn]
+        for message in expected_warn:
+            assert message in logged
+
+
+@pytest.mark.db
 async def test_recreate_service_from_database(
     request, new_hub, service_name, service_data
 ):
     # create a hub and add a service (not from config)
     app = await new_hub()
     app.service_from_spec(service_data, from_config=False)
-    app.stop()
+    await app.stop()
 
     # new hub, should load service from db
     app = await new_hub()
@@ -564,6 +628,9 @@ async def test_revoke_blocked_users(username, groupname, new_hub):
     ]
     app = await new_hub(config=config)
     user = app.users[username]
+    kept_user = app.users[kept_username]
+    share = orm.Share.grant(app.db, kept_user.spawner.orm_spawner, user.orm_user)
+    assert user.shared_with_me == [share]
 
     # load some credentials, start server
     await user.spawn()
@@ -572,7 +639,7 @@ async def test_revoke_blocked_users(username, groupname, new_hub):
     token = user.new_api_token()
     orm_token = orm.APIToken.find(app.db, token)
     app.cleanup_servers = False
-    app.stop()
+    await app.stop()
 
     # before state
     assert await spawner.poll() is None
@@ -599,6 +666,7 @@ async def test_revoke_blocked_users(username, groupname, new_hub):
     user2 = app2.users[user.name]
     assert user2.roles == []
     assert user2.groups == []
+    assert user2.shared_with_me == []
     assert user2.admin is False
     user_scopes = get_scopes_for(user2)
     assert user_scopes == set()
@@ -613,4 +681,33 @@ async def test_revoke_blocked_users(username, groupname, new_hub):
     # (sanity check) didn't lose other user
     kept_user = app2.users[kept_username]
     assert 'user' in [r.name for r in kept_user.roles]
-    app2.stop()
+    await app2.stop()
+
+
+async def test_metrics_standalone():
+    metrics_port = random_port()
+    metrics_host = '127.0.0.1'
+
+    hub = MockHub(metrics_port=metrics_port, authenticate_prometheus=False)
+    metrics_url = f"http://{metrics_host}:{metrics_port}/metrics"
+
+    # disable task cleanup, which can't run during a test
+    async def noop():
+        pass
+
+    hub.shutdown_cancel_tasks = noop
+
+    try:
+        await hub.initialize([])
+        await hub.start()
+        hub_metrics_url = f"{hub.bind_url}/hub/metrics"
+        assert hub.metrics_port == metrics_port
+        assert hub.metrics_application is not None
+        assert hub.metrics_http_server is not None
+        r = await async_requests.get(metrics_url)
+        assert r.status_code == 200
+        r = await async_requests.get(hub_metrics_url)
+        assert r.status_code == 404
+    finally:
+        # make sure we cleanup
+        await hub.stop()

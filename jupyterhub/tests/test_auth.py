@@ -381,6 +381,38 @@ async def test_auth_state(app, auth_state_enabled):
     assert auth_state == app.authenticator.auth_state
 
 
+async def test_reconcile_auth_state_hook(app, auth_state_enabled, username):
+    async def test_hook(authenticator, authenticated, auth_state):
+        new_auth_state = {}
+        new_auth_state.update(authenticated["auth_state"])
+        # increment login counter, start at 1
+        if auth_state is None:
+            login_counter = 1
+        else:
+            login_counter = auth_state["login"] + 1
+
+        new_auth_state["login"] = login_counter
+        return new_auth_state
+
+    app.authenticator.reconcile_auth_state_hook = test_hook
+    expected_auth_state = {"login": 1}
+    expected_auth_state.update(app.authenticator.auth_state)
+
+    await app.login_user(username)
+    user = app.users[username]
+    auth_state = await user.get_auth_state()
+    assert auth_state == expected_auth_state
+    await app.login_user(username)
+    auth_state = await user.get_auth_state()
+    expected_auth_state["login"] += 1
+    assert auth_state == expected_auth_state
+    await app.login_user(username)
+    auth_state = await user.get_auth_state()
+    expected_auth_state["login"] += 1
+    assert auth_state == expected_auth_state
+    app.authenticator.reconcile_auth_state_hook = None
+
+
 async def test_auth_admin_non_admin(app):
     """admin should be passed through for non-admin users"""
     name = 'kiwi'
@@ -431,6 +463,33 @@ async def test_auth_state_disabled(app, auth_state_unavailable):
     assert auth_state is None
 
 
+@pytest.mark.parametrize(
+    "user_info, ok",
+    [
+        pytest.param(None, None, id="None"),
+        pytest.param({"key": "value"}, True, id="dict"),
+        pytest.param({}, True, id="empty dict"),
+        pytest.param(object(), False, id="not JSONable"),
+    ],
+)
+async def test_auth_user_info(app, user, user_info, ok):
+    async def mock_authenticate(handler, data):
+        authenticated = {
+            "name": data["username"],
+        }
+        if user_info is not None:
+            authenticated["user_info"] = user_info
+        return authenticated
+
+    with mock.patch.object(app.authenticator, 'authenticate', mock_authenticate):
+        await app.login_user(user.name)
+    app.db.expire(user.orm_user)
+    if ok:
+        assert user.orm_user.user_info == user_info
+    else:
+        assert user.orm_user.user_info is None
+
+
 async def test_normalize_names():
     a = MockPAMAuthenticator(allow_all=True)
     authorized = await a.get_authenticated_user(
@@ -475,6 +534,13 @@ def test_validate_names():
     assert a.validate_username('Test')
     assert a.validate_username('hExi')
     assert a.validate_username('Glenn#Smith!')
+    assert not a.validate_username("a/b")
+    assert not a.validate_username(".")
+    assert not a.validate_username("..")
+    assert not a.validate_username(".....")
+    assert not a.validate_username("%2e%2e")
+    assert not a.validate_username("%2e")
+    assert not a.validate_username(" space ")
     a = auth.PAMAuthenticator(username_pattern='w.*')
     assert not a.validate_username('xander')
     assert a.validate_username('willow')

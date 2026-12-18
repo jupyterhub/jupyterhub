@@ -64,7 +64,7 @@ easy to do with RStudio too.
 Within CERN, there are two noteworthy JupyterHub deployments in operation:
 
 - [SWAN](https://swan.web.cern.ch/swan/), which stands for Service for Web based Analysis, serves as an interactive data analysis platform primarily utilized at CERN.
-- [VRE](https://vre-hub.github.io/), which stands for Virtual Research Environment, is an analysis platform developed within the [EOSC Project](https://eoscfuture.eu/) to cater to the needs of scientific communities involved in European projects.
+- [VRE](https://vre-hub.github.io/) (Virtual Research Environment) is an analysis platform developed as part of [EOSC](https://eosc.eu/) to cater to the needs of scientific communities involved in European projects.
 
 ### Chameleon
 
@@ -152,12 +152,10 @@ More than 10 general-purpose, and more than 20 course-specific environments are 
 
 > ‘Class is so much faster now. Students generally finish three times faster than in previous years, with few questions for teachers.
 > We can now focus more on the content, rather than the technical part.’
->
-> From: [You can (quickly) count on JupyterHub - vu.nl](https://vu.nl/en/news/2024/you-can-quickly-count-on-jupyterhub)
 
 ### bwJupyter for Teaching
 
-[bwJupyter](https://bwjupyter.de) is a collaboration between the [Karlsruhe Institute of Technology (KIT)](https://www.kit.edu/) and the [University of Stuttgart](https://www.uni-stuttgart.de/).
+[bwJupyter](https://www.bwjupyter.de) is a collaboration between the [Karlsruhe Institute of Technology (KIT)](https://www.kit.edu/) and the [University of Stuttgart](https://www.uni-stuttgart.de/).
 The project was funded by the Baden-Württemberg Ministry of Science, Research and Arts, and aims to provide a central JupyterHub for all universities in the state of Baden-Württemberg.
 In its first year of operation, over 7.700 active users from 40 universities were registered.
 
@@ -176,7 +174,6 @@ Based on the Kubernetes deployment using [Z2JH](https://z2jh.jupyter.org/en/stab
 
 ### Google Cloud Platform
 
-- [Using Tensorflow and JupyterHub in Classrooms](https://cloud.google.com/solutions/using-tensorflow-jupyterhub-classrooms)
 - [using-tensorflow-and-jupyterhub blog post](https://opensource.googleblog.com/2016/10/using-tensorflow-and-jupyterhub.html)
 
 ### Everware
