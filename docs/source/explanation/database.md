@@ -140,6 +140,13 @@ After several years of safe schema upgrades, starting in JupyterHub 6.2, Jupyter
 Prior to JupyterHub 6.2, this was opt-in via `jupyterhub --upgrade-db`, though it has been the default behavior in the JupyterHub helm chart for many years.
 ```
 
+JupyterHub exposes two related interfaces for running a schema upgrade. They are not the same:
+
+- The `jupyterhub upgrade-db` subcommand is a standalone action: it performs the schema upgrade and then exits without starting the Hub.
+- The `--upgrade-db` flag (passed to `jupyterhub`) starts the Hub normally and runs the schema upgrade during startup if one is needed.
+
+For most upgrades, prefer the `jupyterhub upgrade-db` subcommand so the migration runs as a discrete step that you can inspect before starting the Hub.
+
 ### SQLite
 
 The SQLite database should not be used on NFS. SQLite uses reader/writer locks
