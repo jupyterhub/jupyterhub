@@ -21,7 +21,7 @@
     "karma-chrome-launcher": "^3.2.0",
     "karma-jasmine": "^5.1.0",
     "karma-requirejs": "^1.1.0",
-    "sass": "^1.74.1"
+    "sass": "^2.3.0"
   },
   "dependencies": {
     "@fortawesome/fontawesome-free": "^7.0.0",
